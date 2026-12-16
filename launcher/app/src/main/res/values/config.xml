@@ -35,7 +35,7 @@
     </string-array>
 
     <!-- The TV's Live TV / tuner app, offered at the end of the Inputs menu. Leave empty to omit. -->
-    <string name="live_tv_package" translatable="false">com.mediatek.wwtv.tvcenter</string>
+    <string name="live_tv_package" translatable="false">com.mitv.livetv</string>
 
     <!-- Open the Live TV app above the first time Home comes up after the TV is switched on, for sets that are
          mostly used for broadcast TV. Once per boot: Home after that stays Home. Can also be set with
@@ -150,7 +150,7 @@
          once, a press or hold within those 4 s repeats as usual, and the remote buttons below work again once the
          pause ends. With gamepad_passthrough on too, filtering stays off while a gamepad is connected. A theme can
          set it ("volume_pauses_filter"). -->
-    <bool name="volume_pauses_filter">false</bool>
+    <bool name="volume_pauses_filter">true</bool>
 
     <!-- true: Channel Up/Down do nothing while Home is in front. Unhandled, they open the TV's Live TV app (Sony
          BRAVIA, Android 9: com.sony.dtv.tvx), which is a stray press on a set nobody watches broadcast on. Inside any
@@ -253,6 +253,22 @@
          where the firmware hands KEYCODE_GUIDE (172) to the stock launcher and no app ever receives it. Leave empty
          to omit. -->
     <string-array name="app_keys" translatable="false">
+        <!-- Xiaomi TV A Pro 43" (MiTV-MZTU0, river): the YouTube button sends keycode 190 (KEYCODE_BUTTON_3)
+             to launcherx; the Input button sends KEYCODE_TV_INPUT and should open this launcher's Inputs menu. -->
+        <item>190:com.google.android.youtube.tv</item>
+        <item>KEYCODE_TV_INPUT:inputs</item>
+        <!-- EPG/Guide button (KEYCODE_GUIDE = 172): firmware routes it to launcherx (disabled), so open
+             the Xiaomi Live TV app's program guide directly. -->
+        <item>KEYCODE_GUIDE:guide:com.mitv.livetv</item>
+        <!-- '*' button (KEYCODE_MACRO_1 = 313): firmware routes it to launcherx (disabled); remap to the
+             App library (needs app_library=true). -->
+        <item>KEYCODE_MACRO_1:library</item>
+        <!-- Colour buttons: R/Y/B are intentionally NOT mapped. The Live TV EPG screen uses them
+             (R=Channels, Y=-24h, B=+24h) and a global InputKeyService mapping would steal them from the EPG app.
+             G (KEYCODE_PROG_GREEN) has no function anywhere on this TV, so map it to the Clock screensaver. -->
+        <item>KEYCODE_PROG_GREEN:screensaver</item>
+        <!-- Exit button (physical, KEYCODE_BACK with scanCode 174): go straight Home to leave the app. -->
+        <item>scan:174:home</item>
     </string-array>
 
     <!-- Package of the stock launcher, for TVs whose firmware turns it back on after it was disabled. XGIMI's
@@ -449,7 +465,7 @@
     <bool name="show_home_settings_shortcut">false</bool>
 
     <!-- Installed launchable apps, including ordinary Android apps. Also settable in config.json. -->
-    <bool name="app_library">false</bool>
+    <bool name="app_library">true</bool>
     <!-- Every app tile is its icon on a card tinted from that icon, name only under the focused tile,
          instead of each app's own banner. Off by default; a theme can set "uniform_tiles": true. -->
     <bool name="uniform_tiles">false</bool>
