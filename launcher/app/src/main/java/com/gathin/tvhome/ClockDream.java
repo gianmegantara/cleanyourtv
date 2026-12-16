@@ -9,6 +9,15 @@ import android.service.dreams.DreamService;
 public class ClockDream extends DreamService {
 
     private ClockScene scene;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable sleepRunnable = ScreensaverSleep::lockScreen;
+
+    /** Optional auto screen-off: after the chosen minutes of screensaver, put the TV in standby. */
+    private void scheduleSleep() {
+        handler.removeCallbacks(sleepRunnable);
+        long delay = ScreensaverSleep.delayMs(this);
+        if (delay > 0) handler.postDelayed(sleepRunnable, delay);
+    }
 
     @Override
     protected void attachBaseContext(android.content.Context base) {
@@ -22,6 +31,7 @@ public class ClockDream extends DreamService {
         setFullscreen(true);
         setScreenBright(false);
         setContentView(R.layout.dream_clock);
+        WeatherViews.bind(findViewById(R.id.dreamWeather), this);
         ClockFormat.apply(getWindow().getDecorView(), Config.load(this).clockFormat);
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);
@@ -31,16 +41,19 @@ public class ClockDream extends DreamService {
     public void onDreamingStarted() {
         super.onDreamingStarted();
         scene.start();
+        scheduleSleep();
     }
 
     @Override
     public void onDreamingStopped() {
+        handler.removeCallbacks(sleepRunnable);
         scene.stop();
         super.onDreamingStopped();
     }
 
     @Override
     public void onDetachedFromWindow() {
+        handler.removeCallbacks(sleepRunnable);
         if (scene != null) scene.stop();
         super.onDetachedFromWindow();
     }

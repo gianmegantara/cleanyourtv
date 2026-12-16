@@ -158,4 +158,21 @@
     <string name="clock_format_system">System</string>
     <string name="clock_format_12">12-hour</string>
     <string name="clock_format_24">24-hour</string>
+
+    <!-- Fork: weather settings on the TV and the launcher's own Recent apps list -->
+    <string name="weather_state">Weather · %1$s</string>
+    <string name="weather_city_label">Fallback city (no location)</string>
+    <string name="weather_city_state">Fallback city · %1$s</string>
+    <string name="weather_city_hint">City name</string>
+    <string name="weather_unit_state">Temperature · %1$s</string>
+    <string name="weather_refresh_state">Refresh · every %1$d min</string>
+    <string name="recent_apps">Recent apps</string>
+    <string name="no_recent_apps">No recent apps yet</string>
+    <string name="save">Save</string>
+    <string name="stats_state">System stats · %1$s</string>
+    <string name="close_all">Close all</string>
+    <string name="app_closed">Closed %1$s</string>
+    <string name="recent_apps_closed">Closed all recent apps</string>
+    <string name="screensaver_sleep_state">Screensaver screen-off · %1$s</string>
+    <string name="minutes_short">%1$d min</string>
 </resources>

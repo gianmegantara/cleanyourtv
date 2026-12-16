@@ -9,11 +9,15 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
-         runtime: build-and-install grants it with pm grant, so lint's Android 12 "ask for COARSE with
-         FINE" rule does not apply here. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
-        tools:ignore="CoarseFineLocation" />
+    <!-- Weather line on Home (config.xml show_weather): reads api.open-meteo.com while Home is resumed.
+         Added in this fork only; the upstream launcher is offline and does not declare it. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Recent apps (fork): "Close app" / "Close all" stops background processes of apps Home opened. -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill, and by the weather line
+         (fork only) for the device location; both are granted at install with pm grant (fine and coarse). -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Puts the remote's accessibility helpers back after a force stop of this app took them off the enabled
          list (ServiceRepair). Granted with pm grant by build-and-install when a helper is enabled. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"

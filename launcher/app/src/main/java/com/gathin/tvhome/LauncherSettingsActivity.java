@@ -9,7 +9,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.widget.Toast;
@@ -39,12 +41,19 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView advancedChoice;
     private TextView followThemeChoice;
     private TextView openOnStartChoice;
+    private TextView weatherChoice;
+    private TextView weatherCityChoice;
+    private TextView weatherUnitChoice;
+    private TextView weatherRefreshChoice;
+    private TextView statsChoice;
+    private TextView screensaverSleepChoice;
     private int columns;
     private int rowsBelowDock;
     private int dockOpacity;
     private String clockFormat;
     private boolean animations;
     private boolean advancedEffects;
+    private boolean showStats;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -64,6 +73,7 @@ public final class LauncherSettingsActivity extends Activity {
         clockFormat = config.clockFormat;
         animations = config.animations;
         advancedEffects = config.animations && config.advancedEffects;
+        showStats = choices.getBoolean("show_stats", config.showStats);
 
         int[] ids = {R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7};
         for (int i = 0; i < ids.length; i++) {
@@ -152,12 +162,60 @@ public final class LauncherSettingsActivity extends Activity {
             openOnStartChoice.setVisibility(View.VISIBLE);
             openOnStartChoice.setOnClickListener(v -> showOpenOnStartPicker());
         }
+        // Fork: weather choices (on/off, fallback city, unit, refresh interval). They live in the launcher's
+        // own preferences, not in a theme's config.json, so Follow theme leaves them alone.
+        weatherChoice = findViewById(R.id.weatherChoice);
+        weatherChoice.setOnClickListener(v -> {
+            boolean enabled = !WeatherPrefs.enabled(this);
+            choices.edit().putBoolean(WeatherPrefs.KEY_ENABLED, enabled).apply();
+            if (!enabled) WeatherPrefs.clearCache(this);
+            changed();
+            refresh();
+        });
+        weatherCityChoice = findViewById(R.id.weatherCityChoice);
+        weatherCityChoice.setOnClickListener(v -> showWeatherCityPicker());
+        weatherUnitChoice = findViewById(R.id.weatherUnitChoice);
+        weatherUnitChoice.setOnClickListener(v -> {
+            choices.edit().putString(WeatherPrefs.KEY_UNIT, WeatherPrefs.fahrenheit(this) ? "c" : "f").apply();
+            WeatherPrefs.clearCache(this);
+            changed();
+            refresh();
+        });
+        weatherRefreshChoice = findViewById(R.id.weatherRefreshChoice);
+        weatherRefreshChoice.setOnClickListener(v -> {
+            int current = WeatherPrefs.refreshMinutes(this);
+            int next = WeatherPrefs.REFRESH_CHOICES[0];
+            for (int i = 0; i < WeatherPrefs.REFRESH_CHOICES.length; i++) {
+                if (WeatherPrefs.REFRESH_CHOICES[i] == current) {
+                    next = WeatherPrefs.REFRESH_CHOICES[(i + 1) % WeatherPrefs.REFRESH_CHOICES.length];
+                    break;
+                }
+            }
+            choices.edit().putInt(WeatherPrefs.KEY_REFRESH, next).apply();
+            changed();
+            refresh();
+        });
+        statsChoice = findViewById(R.id.statsChoice);
+        statsChoice.setOnClickListener(v -> {
+            showStats = !showStats;
+            choices.edit().putBoolean("show_stats", showStats).apply();
+            changed();
+            refresh();
+        });
+        screensaverSleepChoice = findViewById(R.id.screensaverSleepChoice);
+        screensaverSleepChoice.setOnClickListener(v -> {
+            choices.edit().putInt(ScreensaverSleep.KEY,
+                    ScreensaverSleep.next(ScreensaverSleep.minutes(this))).apply();
+            changed();
+            refresh();
+        });
         followThemeChoice = findViewById(R.id.followThemeChoice);
         followThemeChoice.setOnClickListener(v -> {
             if (!hasOnTvChoices()) return;
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
-                    .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY).commit();
+                    .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY)
+                    .remove("show_stats").commit();
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -165,6 +223,7 @@ public final class LauncherSettingsActivity extends Activity {
             clockFormat = current.clockFormat;
             animations = current.animations;
             advancedEffects = current.animations && current.advancedEffects;
+            showStats = current.showStats;
             changed();
             refresh();
         });
@@ -317,6 +376,18 @@ public final class LauncherSettingsActivity extends Activity {
                         : wallpaperCurrent != null ? wallpaperCurrent
                         : getString(R.string.wallpaper_theme_default)));
         openOnStartChoice.setText(getString(R.string.open_on_start_state, openOnStartLabel()));
+        boolean weatherOn = WeatherPrefs.enabled(this);
+        weatherChoice.setText(getString(R.string.weather_state, getString(weatherOn ? R.string.on : R.string.off)));
+        weatherCityChoice.setText(getString(R.string.weather_city_state, WeatherPrefs.city(this)));
+        weatherUnitChoice.setText(getString(R.string.weather_unit_state, WeatherPrefs.fahrenheit(this) ? "°F" : "°C"));
+        weatherRefreshChoice.setText(getString(R.string.weather_refresh_state, WeatherPrefs.refreshMinutes(this)));
+        weatherCityChoice.setAlpha(weatherOn ? 1f : 0.5f);
+        weatherUnitChoice.setAlpha(weatherOn ? 1f : 0.5f);
+        weatherRefreshChoice.setAlpha(weatherOn ? 1f : 0.5f);
+        statsChoice.setText(getString(R.string.stats_state, getString(showStats ? R.string.on : R.string.off)));
+        int sleepMinutes = ScreensaverSleep.minutes(this);
+        screensaverSleepChoice.setText(getString(R.string.screensaver_sleep_state,
+                sleepMinutes == 0 ? getString(R.string.off) : getString(R.string.minutes_short, sleepMinutes)));
         followThemeChoice.setSelected(!hasOnTvChoices());
     }
 
@@ -324,7 +395,31 @@ public final class LauncherSettingsActivity extends Activity {
         return choices.contains("columns") || choices.contains(Config.ROWS_BELOW_DOCK_KEY)
                 || choices.contains("animations") || choices.contains("advanced_effects")
                 || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
-                || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY);
+                || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY)
+                || choices.contains("show_stats");
+    }
+
+    /** Fallback city typed on the TV; an empty value restores config.xml's weather_city. */
+    private void showWeatherCityPicker() {
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        input.setHint(R.string.weather_city_hint);
+        input.setText(WeatherPrefs.city(this));
+        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+        input.setPadding(pad, pad, pad, pad);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.weather_city_label)
+                .setView(input)
+                .setPositiveButton(R.string.save, (dialog, which) -> {
+                    String value = input.getText().toString().trim();
+                    if (value.isEmpty()) choices.edit().remove(WeatherPrefs.KEY_CITY).apply();
+                    else choices.edit().putString(WeatherPrefs.KEY_CITY, value).apply();
+                    WeatherPrefs.clearCache(this);
+                    changed();
+                    refresh();
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void open(Intent intent) {

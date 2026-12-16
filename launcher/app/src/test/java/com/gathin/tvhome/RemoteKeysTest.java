@@ -166,7 +166,10 @@ public class RemoteKeysTest {
     @Test public void globalActions() {
         assertEquals(AccessibilityService.GLOBAL_ACTION_BACK, RemoteKeys.globalAction("back", 26));
         assertEquals(AccessibilityService.GLOBAL_ACTION_HOME, RemoteKeys.globalAction("home", 26));
-        assertEquals(AccessibilityService.GLOBAL_ACTION_RECENTS, RemoteKeys.globalAction("recents", 26));
+        // "recents" opens the launcher's own recent-apps list (runAction), not the stock overview, which belongs
+        // to launcherx on Google TV and is gone once it is disabled.
+        assertEquals(0, RemoteKeys.globalAction("recents", 26));
+        assertTrue(RemoteKeys.isAction("recents"));
         // The system opens its own notification panel (the Google TV dashboard): an app may not start that activity.
         assertEquals(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, RemoteKeys.globalAction("notifications", 26));
         assertEquals(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, RemoteKeys.globalAction("sleep", 28));

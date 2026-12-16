@@ -1,8 +1,11 @@
 package com.gathin.tvhome;
 
+import android.Manifest;
 import android.animation.ArgbEvaluator;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
@@ -29,6 +32,11 @@ import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.tv.TvContract;
 import android.media.tv.TvInputInfo;
 import android.media.tv.TvInputManager;
@@ -68,6 +76,7 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.PopupWindow;
 import android.widget.TextView;
+import android.widget.BaseAdapter;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -77,8 +86,12 @@ import androidx.dynamicanimation.animation.SpringForce;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -90,6 +103,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /**
  * tvOS style home: black, a pinned dock row, an app grid, and one glass highlight that springs between tiles.
@@ -106,6 +121,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     static final String ACTION_LAUNCHER_SETTINGS = "com.gathin.tvhome.action.LAUNCHER_SETTINGS";
     /** Sent by the "library" action word of app_keys: open the App library over Home (needs app_library). */
     static final String ACTION_APP_LIBRARY = "com.gathin.tvhome.action.APP_LIBRARY";
+    /** Sent by the "recents" action word of app_keys: open the launcher's own Recent apps list over Home. */
+    static final String ACTION_RECENTS = "com.gathin.tvhome.action.RECENTS";
     /** The system input switcher, forwarded here by InputsRequestActivity while handle_view_inputs is on. */
     static final String ACTION_VIEW_INPUTS = "com.android.tv.action.VIEW_INPUTS";
     /** Tiles per row and dock slots (res/values/config.xml, columns). Set in onCreate. */
@@ -209,6 +226,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final Runnable turnTick = this::updatePanel;
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
     private boolean showStats;
+    /** config.xml show_weather: Open-Meteo reading under the date on Home (fork only, needs INTERNET). */
+    private boolean showWeather;
+    private TextView weather;
+    private HandlerThread weatherThread;
+    /** The current run's handler; a run whose handler is no longer this one stops (volatile: read off-thread). */
+    private volatile Handler weatherBg;
     /** config.xml inputs_connected_only: the Inputs menu lists only connected inputs, the rest behind "More inputs". */
     private boolean inputsConnectedOnly;
     /** config.xml inputs_cec_state_only: only CEC device rows show a connection state, bare HDMI ports none. */
@@ -588,6 +611,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         btnWifi = findViewById(R.id.btnWifi);
         shamsiDate = findViewById(R.id.shamsiDate);
         stats = findViewById(R.id.stats);
+        weather = findViewById(R.id.weather);
+        showWeather = WeatherPrefs.enabled(this);
+        if (!showWeather && weather != null) weather.setVisibility(View.GONE);
         raceCalendar = cfg.raceCalendar;
         racePanel = findViewById(R.id.racePanel);
         raceKicker = findViewById(R.id.raceKicker);
@@ -599,7 +625,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
         rotationStart = SystemClock.elapsedRealtime();
-        showStats = cfg.showStats;
+        showStats = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+                .getBoolean("show_stats", cfg.showStats);
         inputsConnectedOnly = cfg.inputsConnectedOnly;
         inputsCecStateOnly = cfg.inputsCecStateOnly;
         shamsi = cfg.shamsiDate;
@@ -1005,7 +1032,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     .build(), vpnCallback);
         }
         // Not after recreate(): the launch intent survives it and would open the settings again.
-        if (savedInstanceState == null && !openLauncherSettingsIfAsked(getIntent()) && !openLibraryIfAsked(getIntent())) {
+        if (savedInstanceState == null && !openLauncherSettingsIfAsked(getIntent())
+                && !openLibraryIfAsked(getIntent()) && !openRecentsIfAsked(getIntent())) {
             openInputsIfAsked(getIntent());
         }
     }
@@ -1082,6 +1110,113 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return true;
     }
 
+    /** ACTION_RECENTS, sent by the "recents" action word: open the launcher's Recent apps list once Home is up. */
+    private boolean openRecentsIfAsked(Intent intent) {
+        if (intent == null || !ACTION_RECENTS.equals(intent.getAction())) return false;
+        setIntent(new Intent(Intent.ACTION_MAIN));
+        getWindow().getDecorView().post(() -> {
+            if (!isFinishing() && !isDestroyed()) showRecents();
+        });
+        return true;
+    }
+
+    /**
+     * Recent apps opened from Home (RecentApps), newest first: a small list dialog with each app's icon and
+     * name. OK opens the app and moves it to the front again; Back closes the list. Apps that were removed or
+     * disabled since are skipped. No usage-stats permission: only launches Home itself performed are listed.
+     */
+    private void showRecents() {
+        final PackageManager pm = getPackageManager();
+        final List<String> pkgs = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        final List<Drawable> icons = new ArrayList<>();
+        for (String pkg : RecentApps.list(this)) {
+            try {
+                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+                if (launch == null) launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch == null) continue;
+                pkgs.add(pkg);
+                labels.add(info.loadLabel(pm).toString());
+                icons.add(info.loadIcon(pm));
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        if (pkgs.isEmpty()) {
+            Toast.makeText(this, R.string.no_recent_apps, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return pkgs.size(); }
+            @Override public Object getItem(int position) { return pkgs.get(position); }
+            @Override public long getItemId(int position) { return position; }
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView row = convertView instanceof TextView ? (TextView) convertView : new TextView(MainActivity.this);
+                int pad = Math.round(16 * density);
+                row.setPadding(pad, pad, pad, pad);
+                row.setTextSize(20);
+                row.setTextColor(0xFFFFFFFF);
+                row.setText(labels.get(position));
+                Drawable icon = icons.get(position);
+                int size = Math.round(32 * density);
+                icon.setBounds(0, 0, size, size);
+                row.setCompoundDrawablesRelative(icon, null, null, null);
+                row.setCompoundDrawablePadding(pad);
+                row.setSingleLine(true);
+                row.setEllipsize(TextUtils.TruncateAt.END);
+                return row;
+            }
+        };
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.recent_apps)
+                .setAdapter(adapter, (d, which) -> {
+                    d.dismiss();
+                    openRecentApp(pkgs.get(which));
+                })
+                .setNeutralButton(R.string.close_all, (d, which) -> closeAllRecents(pkgs))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+        // Hold OK on an entry: stop that app (it is in the background while Home shows this list) and drop it.
+        dialog.getListView().setOnItemLongClickListener((parent, view, position, id) -> {
+            dialog.dismiss();
+            closeRecentApp(pkgs.get(position), labels.get(position));
+            return true;
+        });
+    }
+
+    /** Stops an app's background process and removes it from the Recent apps list. */
+    private void closeRecentApp(String pkg, String label) {
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null) am.killBackgroundProcesses(pkg);
+        RecentApps.remove(this, pkg);
+        Toast.makeText(this, getString(R.string.app_closed, label), Toast.LENGTH_SHORT).show();
+    }
+
+    /** "Close all": stops every app in the list and empties it. */
+    private void closeAllRecents(List<String> pkgs) {
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am != null) {
+            for (String pkg : pkgs) am.killBackgroundProcesses(pkg);
+        }
+        RecentApps.clear(this);
+        Toast.makeText(this, R.string.recent_apps_closed, Toast.LENGTH_SHORT).show();
+    }
+
+    private void openRecentApp(String pkg) {
+        PackageManager pm = getPackageManager();
+        Intent launch = pm.getLeanbackLaunchIntentForPackage(pkg);
+        if (launch == null) launch = pm.getLaunchIntentForPackage(pkg);
+        if (launch == null) return;
+        RecentApps.record(this, pkg);
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(launch);
+            overridePendingTransition(R.anim.app_open_enter, R.anim.app_open_exit);
+        } catch (Exception e) {
+            Toast.makeText(this, getString(R.string.cant_open, pkg), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     /**
      * Home pressed while Home is already in front: singleTask delivers it here, then onResume runs.
      * Back to the top with the first dock tile focused, like the stock launcher. Back from an app
@@ -1092,6 +1227,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         super.onNewIntent(intent);
         if (openLauncherSettingsIfAsked(intent)) return;
         if (openLibraryIfAsked(intent)) return;
+        if (openRecentsIfAsked(intent)) return;
         if (openInputsIfAsked(intent)) return;
         if (intent == null || !intent.hasCategory(Intent.CATEGORY_HOME)) return;
         if (gameDay != null && !stopped) gameDay.read();
@@ -1173,6 +1309,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             pillsShown = true;
         }
         if (showStats) startStats();
+        showWeather = WeatherPrefs.enabled(this);
+        if (showWeather) {
+            startWeather();
+        } else {
+            stopWeather();
+            if (weather != null) weather.setVisibility(View.GONE);
+        }
         if (gameDay != null) gameDay.start();
         sky.update();
         wallpaperPlayer.start();
@@ -1359,6 +1502,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         handler.removeCallbacks(openWhenOnline);
         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
         stopStats();
+        stopWeather();
         if (gameDay != null) gameDay.stop();
         handler.removeCallbacks(turnTick);
         if (lamp != null) lamp.stop();
@@ -2369,6 +2513,184 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Paused (the quick panel or an app on top): keep the last line on screen. Taking it away moved the grid up
         // under a glass highlight that stayed put.
         if (!showStats) stats.setVisibility(View.GONE);
+    }
+
+    // ---- optional weather line (config.xml show_weather) -----------------------------------------
+    // Personal fork feature: the line under the date shows the current Open-Meteo reading for weather_city.
+    // The last reading is cached in SharedPreferences ("weather") and refreshed when older than 30 minutes.
+
+    private void startWeather() {
+        if (weatherThread != null) return;
+        SharedPreferences prefs = getSharedPreferences("weather", MODE_PRIVATE);
+        final long refreshMs = WeatherPrefs.refreshMs(this);
+        String cached = prefs.getString("line", null);
+        if (weather != null && cached != null) {
+            weather.setText(cached);
+            weather.setVisibility(View.VISIBLE);
+        }
+        weatherThread = new HandlerThread("weather");
+        weatherThread.start();
+        Handler bg = new Handler(weatherThread.getLooper());
+        weatherBg = bg;
+        bg.post(new Runnable() {
+            @Override
+            public void run() {
+                if (weatherBg != bg) return;
+                long last = prefs.getLong("fetched_at", 0);
+                if (!Weather.isFresh(last, System.currentTimeMillis(), refreshMs)) {
+                    String line = fetchWeatherLine();
+                    if (line != null) {
+                        prefs.edit().putString("line", line)
+                                .putLong("fetched_at", System.currentTimeMillis()).apply();
+                    }
+                }
+                final String line = prefs.getString("line", null);
+                handler.post(() -> {
+                    if (showWeather && weather != null && weatherBg == bg && line != null) {
+                        weather.setText(line);
+                        weather.setVisibility(View.VISIBLE);
+                    }
+                });
+                if (weatherBg == bg) bg.postDelayed(this, refreshMs);
+            }
+        });
+    }
+
+    private void stopWeather() {
+        if (weatherThread == null) return;
+        weatherBg.removeCallbacksAndMessages(null);
+        weatherThread.quit();
+        weatherThread = null;
+        weatherBg = null;
+        // Paused: keep the last line on screen, like stats; hide it only when the feature is off.
+        if (!showWeather && weather != null) weather.setVisibility(View.GONE);
+    }
+
+    /**
+     * Device position for the weather line: the newest last-known fix from any enabled provider, or one
+     * single update from fused, network then GPS (up to 6 s each). Returns {latitude, longitude} or null when
+     * the location permission is not granted or no fix arrives. Runs on the weather thread.
+     */
+    private double[] locate() {
+        try {
+            LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            if (lm == null) return null;
+            boolean granted =
+                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+            if (!granted) return null;
+            Location best = null;
+            for (String provider : lm.getProviders(true)) {
+                try {
+                    Location l = lm.getLastKnownLocation(provider);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                } catch (SecurityException | IllegalArgumentException ignored) {
+                }
+            }
+            if (best == null) {
+                final Location[] holder = new Location[1];
+                final CountDownLatch latch = new CountDownLatch(1);
+                LocationListener listener = new LocationListener() {
+                    @Override public void onLocationChanged(Location location) {
+                        holder[0] = location;
+                        latch.countDown();
+                    }
+                    @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+                    @Override public void onProviderEnabled(String provider) {}
+                    @Override public void onProviderDisabled(String provider) {}
+                };
+                // Callbacks are delivered on the main looper: this thread waits on the latch, so a callback
+                // posted to this thread's own looper would never run. "fused" (Google Play services) is tried
+                // first, then network and GPS.
+                for (String provider : new String[] {"fused", LocationManager.NETWORK_PROVIDER,
+                        LocationManager.GPS_PROVIDER}) {
+                    try {
+                        if (!lm.getAllProviders().contains(provider) || !lm.isProviderEnabled(provider)) continue;
+                        lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper());
+                        latch.await(6, TimeUnit.SECONDS);
+                        lm.removeUpdates(listener);
+                        if (latch.getCount() == 0) break;
+                    } catch (Exception ignored) {
+                        try { lm.removeUpdates(listener); } catch (Exception ignored2) {}
+                    }
+                }
+                best = holder[0];
+            }
+            if (best == null) return null;
+            return new double[] {best.getLatitude(), best.getLongitude()};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** City/locality name for coordinates via the platform Geocoder, or null when it is unavailable. */
+    private String reversePlace(double latitude, double longitude) {
+        try {
+            if (!Geocoder.isPresent()) return null;
+            List<Address> found = new Geocoder(this, new Locale("id", "ID"))
+                    .getFromLocation(latitude, longitude, 1);
+            if (found == null || found.isEmpty()) return null;
+            Address a = found.get(0);
+            String name = a.getLocality();
+            if (name == null || name.isEmpty()) name = a.getSubAdminArea();
+            if (name == null || name.isEmpty()) name = a.getAdminArea();
+            return name;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Plain HTTP GET of a URL body, or null on any error. Off the main thread. */
+    private String httpGet(String address) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(address).openConnection();
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(8000);
+            connection.setRequestProperty("Accept", "application/json");
+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                String text;
+                while ((text = reader.readLine()) != null) body.append(text);
+            }
+            return body.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    /**
+     * One Open-Meteo reading for the device's location; falls back to geocoding weather_city when the TV has
+     * no location fix (no coordinates are stored in config). Off the main thread.
+     */
+    private String fetchWeatherLine() {
+        String city = WeatherPrefs.city(this);
+        String label = city;
+        double latitude;
+        double longitude;
+        double[] fix = locate();
+        if (fix != null) {
+            latitude = fix[0];
+            longitude = fix[1];
+            String place = reversePlace(latitude, longitude);
+            if (place != null && !place.isEmpty()) label = place;
+        } else {
+            if (city == null || city.trim().isEmpty()) return null;
+            Weather.Place place = Weather.geocode(httpGet(Weather.geocodeUrl(city)));
+            if (place == null) return null;
+            latitude = place.latitude;
+            longitude = place.longitude;
+            if (!place.name.isEmpty()) label = place.name;
+        }
+        String json = httpGet(Weather.url(latitude, longitude));
+        if (json == null) return null;
+        double[] reading = Weather.parse(json);
+        if (reading == null) return null;
+        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this));
     }
 
     /** One quiet line, e.g. "CPU 8%  ·  Memory 430 MB free  ·  Storage 3.1 GB free". Runs off the main thread. */

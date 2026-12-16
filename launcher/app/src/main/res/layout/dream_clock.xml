@@ -61,5 +61,20 @@
             android:fontFamily="@string/font_regular"
             android:letterSpacing="0.14"
             android:textAllCaps="true" />
+
+        <!-- Weather line ("Cirebon · 31°C · Cerah") from the cached Open-Meteo reading, when show_weather is on. -->
+        <TextView
+            android:id="@+id/dreamWeather"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="6dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textColor="#B3FFFFFF"
+            android:textSize="18sp"
+            android:fontFamily="@string/font_regular"
+            android:letterSpacing="0.04"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

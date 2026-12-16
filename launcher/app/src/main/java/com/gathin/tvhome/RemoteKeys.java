@@ -368,7 +368,8 @@ final class RemoteKeys {
         switch (target) {
             case "back": return AccessibilityService.GLOBAL_ACTION_BACK;
             case "home": return AccessibilityService.GLOBAL_ACTION_HOME;
-            case "recents": return AccessibilityService.GLOBAL_ACTION_RECENTS;
+            // "recents" opens the launcher's own recent-apps list (runAction below): the Android TV overview
+            // belongs to launcherx, which a debloated Google TV disables.
             // The system opens its own panel (the Google TV dashboard, with the audio output and Wi-Fi tiles). Its
             // activity needs STATUS_BAR_SERVICE, so "action:...TOGGLE_NOTIFICATION_HANDLER_PANEL" is refused.
             case "notifications": return AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS;
@@ -430,6 +431,10 @@ final class RemoteKeys {
             case "library":
                 // Home with the App library open on top; Home does nothing when app_library is off.
                 start(ctx, new Intent(ctx, MainActivity.class).setAction(MainActivity.ACTION_APP_LIBRARY));
+                break;
+            case "recents":
+                // Home with the launcher's Recent apps list on top (the stock overview is gone with launcherx).
+                start(ctx, new Intent(ctx, MainActivity.class).setAction(MainActivity.ACTION_RECENTS));
                 break;
             default:
                 break;   // "ignore", or "sleep" below Android 9: consumed, nothing to do

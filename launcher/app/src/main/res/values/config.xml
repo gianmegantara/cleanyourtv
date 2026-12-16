@@ -269,6 +269,8 @@
         <item>KEYCODE_PROG_GREEN:screensaver</item>
         <!-- Exit button (physical, KEYCODE_BACK with scanCode 174): go straight Home to leave the app. -->
         <item>scan:174:home</item>
+        <!-- Hold Home: open the launcher's own Recent apps list (the Android TV overview belonged to launcherx). -->
+        <item>hold:KEYCODE_HOME:recents</item>
     </string-array>
 
     <!-- Package of the stock launcher, for TVs whose firmware turns it back on after it was disabled. XGIMI's
@@ -514,6 +516,16 @@
     <!-- One line under the clock: CPU, free memory and free storage. Off by default; a theme can set
          "show_stats": true. Nothing is read, and the clock does not move, while this is false. -->
     <bool name="show_stats">false</bool>
+
+    <!-- Weather line under the date on Home, from Open-Meteo (no API key): "Cirebon · 31°C · Cerah".
+         On by default in this fork only; it needs the INTERNET permission this fork adds to AndroidManifest.xml
+         (the upstream launcher is offline and does not declare it). The position comes from the device location
+         (ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION, granted at install); when the TV has no location fix the
+         weather_city name is geocoded through Open-Meteo, so no coordinates are stored in config. One fetch when
+         Home resumes if the cached reading is older than 30 minutes; the last reading stays on screen when the
+         network is down. -->
+    <bool name="show_weather">true</bool>
+    <string name="weather_city" translatable="false">Jakarta</string>
 
     <!-- Each team's next game in the F1 panel's place under the clock, rotating with the theme's F1 weekend: the package
          of an add-on that publishes them (the Game Day add-on: io.github.justinnewman.gameday; contract in docs/modules.md).

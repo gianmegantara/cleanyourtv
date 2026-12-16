@@ -19,12 +19,15 @@ public class ClockActivity extends Activity {
 
 
     private ClockScene scene;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable sleepRunnable = ScreensaverSleep::lockScreen;
 
     @Override
     @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.dream_clock);
+        WeatherViews.bind(findViewById(R.id.dreamWeather), this);
         ClockFormat.apply(getWindow().getDecorView(), Config.load(this).clockFormat);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE);
@@ -36,10 +39,15 @@ public class ClockActivity extends Activity {
     protected void onResume() {
         super.onResume();
         scene.start();
+        // Optional auto screen-off: after the chosen minutes of clock screensaver, put the TV in standby.
+        handler.removeCallbacks(sleepRunnable);
+        long delay = ScreensaverSleep.delayMs(this);
+        if (delay > 0) handler.postDelayed(sleepRunnable, delay);
     }
 
     @Override
     protected void onPause() {
+        handler.removeCallbacks(sleepRunnable);
         scene.stop();
         super.onPause();
         finish();   // never left behind in the back stack
