@@ -636,8 +636,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (lunar) lunarDate.setVisibility(View.VISIBLE);
         greetingName = cfg.greetingName;
         if (cfg.dateBelowClock) moveDateBelowClock();
-        if (cfg.dateBelowClock && cfg.iconOnlyButtons && !cfg.topMenu
+        if (cfg.dateBelowClock && !cfg.topMenu
                 && !getResources().getBoolean(R.bool.rtl_menu_bar)) {
+            // The date and weather stack under the clock in this fork: keep the top pills centred on the clock
+            // row instead of sinking to the bottom of the taller left block.
             alignDateBelowIconsWithClock();
         }
         if (shamsi) {
