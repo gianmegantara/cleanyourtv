@@ -102,17 +102,53 @@ final class Weather {
         }
     }
 
-    /** The Home line, e.g. "Cirebon · 31°C · Cerah". */
+    /** Weather emoji for a WMO weather code, shown before the place on Home and on the screensaver. */
+    static String icon(int code) {
+        switch (code) {
+            case 0: return "\u2600\uFE0F";                  // sun, clear
+            case 1: return "\uD83C\uDF24\uFE0F";           // sun behind small cloud, mainly clear
+            case 2: return "\u26C5";                        // sun behind cloud, partly cloudy
+            case 3: return "\u2601\uFE0F";                  // cloud, overcast
+            case 45:
+            case 48: return "\uD83C\uDF2B\uFE0F";          // fog
+            case 51:
+            case 53:
+            case 55:
+            case 56:
+            case 57: return "\uD83C\uDF26\uFE0F";          // sun behind rain cloud, drizzle
+            case 61:
+            case 63:
+            case 65:
+            case 66:
+            case 67:
+            case 80:
+            case 81:
+            case 82: return "\uD83C\uDF27\uFE0F";          // rain cloud
+            case 71:
+            case 73:
+            case 75:
+            case 77:
+            case 85:
+            case 86: return "\u2744\uFE0F";                // snowflake
+            case 95:
+            case 96:
+            case 99: return "\u26C8\uFE0F";                // cloud with lightning and rain
+            default: return "\uD83C\uDF24\uFE0F";          // unknown: mainly clear icon
+        }
+    }
+
+    /** The Home line, e.g. "☀️ Cirebon · 31°C · Cerah". */
     static String line(String city, double tempC, int code) {
         return line(city, tempC, code, false);
     }
 
-    /** The Home line in the unit chosen on the TV: "Cirebon · 87°F · Cerah" when fahrenheit is true. */
+    /** The Home line in the unit chosen on the TV: "☀️ Cirebon · 87°F · Cerah" when fahrenheit is true. */
     static String line(String city, double tempC, int code, boolean fahrenheit) {
         double value = fahrenheit ? tempC * 9 / 5 + 32 : tempC;
         String place = city == null ? "" : city.trim();
         String reading = Math.round(value) + (fahrenheit ? "°F" : "°C") + " · " + describe(code);
-        return place.isEmpty() ? reading : place + " · " + reading;
+        String body = place.isEmpty() ? reading : place + " · " + reading;
+        return icon(code) + " " + body;
     }
 
     /** Open-Meteo forecast URL for the current temperature and weather code at a position. */

@@ -65,19 +65,34 @@ public class WeatherTest {
     }
 
     @Test
+    public void mapsWmoCodesToEmoji() {
+        assertEquals("\u2600\uFE0F", Weather.icon(0));
+        assertEquals("\uD83C\uDF24\uFE0F", Weather.icon(1));
+        assertEquals("\u26C5", Weather.icon(2));
+        assertEquals("\u2601\uFE0F", Weather.icon(3));
+        assertEquals("\uD83C\uDF2B\uFE0F", Weather.icon(48));
+        assertEquals("\uD83C\uDF26\uFE0F", Weather.icon(55));
+        assertEquals("\uD83C\uDF27\uFE0F", Weather.icon(63));
+        assertEquals("\uD83C\uDF27\uFE0F", Weather.icon(81));
+        assertEquals("\u2744\uFE0F", Weather.icon(73));
+        assertEquals("\u26C8\uFE0F", Weather.icon(95));
+        assertEquals("\uD83C\uDF24\uFE0F", Weather.icon(1234));
+    }
+
+    @Test
     public void formatsHomeLine() {
-        assertEquals("Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3));
-        assertEquals("Cirebon · 30°C · Cerah", Weather.line("  Cirebon ", 30.4, 0));
-        assertEquals("31°C · Cerah", Weather.line("", 31.0, 0));
-        assertEquals("31°C · Cerah", Weather.line(null, 31.0, 0));
+        assertEquals("\u2601\uFE0F Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3));
+        assertEquals("\u2600\uFE0F Cirebon · 30°C · Cerah", Weather.line("  Cirebon ", 30.4, 0));
+        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0));
+        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line(null, 31.0, 0));
     }
 
     @Test
     public void formatsFahrenheitLine() {
-        assertEquals("Cirebon · 87°F · Mendung", Weather.line("Cirebon", 30.6, 3, true));
-        assertEquals("Cirebon · 32°F · Cerah", Weather.line("Cirebon", 0.0, 0, true));
-        assertEquals("Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false));
-        assertEquals("31°C · Cerah", Weather.line("", 31.0, 0, false));
+        assertEquals("\u2601\uFE0F Cirebon · 87°F · Mendung", Weather.line("Cirebon", 30.6, 3, true));
+        assertEquals("\u2600\uFE0F Cirebon · 32°F · Cerah", Weather.line("Cirebon", 0.0, 0, true));
+        assertEquals("\u2601\uFE0F Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false));
+        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0, false));
     }
 
     @Test
