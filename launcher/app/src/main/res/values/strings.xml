@@ -174,5 +174,8 @@
     <string name="app_closed">Closed %1$s</string>
     <string name="recent_apps_closed">Closed all recent apps</string>
     <string name="screensaver_sleep_state">Screensaver screen-off · %1$s</string>
+    <string name="screensaver_after_state">Screensaver after idle · %1$s</string>
+    <string name="settings_write_denied">Cannot change the TV timer (missing permission)</string>
     <string name="minutes_short">%1$d min</string>
+    <string name="never">Never</string>
 </resources>

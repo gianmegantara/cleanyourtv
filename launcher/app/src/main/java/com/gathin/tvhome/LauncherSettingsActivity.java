@@ -46,6 +46,7 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView weatherUnitChoice;
     private TextView weatherRefreshChoice;
     private TextView statsChoice;
+    private TextView screensaverAfterChoice;
     private TextView screensaverSleepChoice;
     private int columns;
     private int rowsBelowDock;
@@ -200,6 +201,16 @@ public final class LauncherSettingsActivity extends Activity {
             showStats = !showStats;
             choices.edit().putBoolean("show_stats", showStats).apply();
             changed();
+            refresh();
+        });
+        screensaverAfterChoice = findViewById(R.id.screensaverAfterChoice);
+        screensaverAfterChoice.setOnClickListener(v -> {
+            int next = IdleTimeout.next(IdleTimeout.currentMinutes(this));
+            if (IdleTimeout.setMinutes(this, next)) {
+                changed();
+            } else {
+                Toast.makeText(this, R.string.settings_write_denied, Toast.LENGTH_LONG).show();
+            }
             refresh();
         });
         screensaverSleepChoice = findViewById(R.id.screensaverSleepChoice);
@@ -385,6 +396,9 @@ public final class LauncherSettingsActivity extends Activity {
         weatherUnitChoice.setAlpha(weatherOn ? 1f : 0.5f);
         weatherRefreshChoice.setAlpha(weatherOn ? 1f : 0.5f);
         statsChoice.setText(getString(R.string.stats_state, getString(showStats ? R.string.on : R.string.off)));
+        int idleMinutes = IdleTimeout.currentMinutes(this);
+        screensaverAfterChoice.setText(getString(R.string.screensaver_after_state,
+                idleMinutes < 0 ? getString(R.string.never) : getString(R.string.minutes_short, idleMinutes)));
         int sleepMinutes = ScreensaverSleep.minutes(this);
         screensaverSleepChoice.setText(getString(R.string.screensaver_sleep_state,
                 sleepMinutes == 0 ? getString(R.string.off) : getString(R.string.minutes_short, sleepMinutes)));

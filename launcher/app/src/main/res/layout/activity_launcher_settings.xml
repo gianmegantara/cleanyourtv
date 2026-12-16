@@ -162,6 +162,11 @@
             android:layout_marginTop="10dp" />
 
         <TextView
+            android:id="@+id/screensaverAfterChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="10dp" />
+
+        <TextView
             android:id="@+id/screensaverSleepChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
