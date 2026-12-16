@@ -2714,7 +2714,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         StringBuilder line = new StringBuilder();
         if (cpu >= 0) line.append(getString(R.string.stats_cpu, cpu));
         long[] mem = memUsedOfTotalMb();
-        if (mem != null) appendStat(line, getString(R.string.stats_memory, mem[0], mem[1]));
+        if (mem != null) {
+            long total = mem[1];
+            long freeMb = Math.max(0, total - mem[0]);
+            int percent = total > 0 ? (int) Math.round(mem[0] * 100.0 / total) : 0;
+            appendStat(line, getString(R.string.stats_ram, percent, freeMb));
+        }
         String free = formatGb(getResources(), Environment.getDataDirectory().getFreeSpace());
         if (!free.isEmpty()) appendStat(line, getString(R.string.stats_storage, free));
         return StatsText.forLocale(line.toString(), getResources().getConfiguration().getLocales().get(0));
@@ -2831,8 +2836,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private static String formatGb(Resources res, long bytes) {
         if (bytes <= 0) return "";
         double gb = bytes / (1024.0 * 1024 * 1024);
-        return gb >= 10 ? res.getString(R.string.storage_gb_whole, gb)
-                : res.getString(R.string.storage_gb_decimal, gb);
+        // Decimal comma ("2,3 GB") for the requested stats format.
+        String number = String.format(new java.util.Locale("id", "ID"),
+                gb >= 10 ? "%.0f" : "%.1f", gb);
+        return res.getString(R.string.storage_gb_text, number);
     }
 
     // ---- navigation ------------------------------------------------------------------------------
