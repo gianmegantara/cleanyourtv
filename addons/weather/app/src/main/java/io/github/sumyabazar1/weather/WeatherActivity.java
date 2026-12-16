@@ -1,9 +1,16 @@
 package io.github.sumyabazar1.weather;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.drawable.GradientDrawable;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -23,8 +30,10 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The weather for one place, full screen: now, the air quality and the next days (options.xml). It reads Open-Meteo only
@@ -48,6 +57,8 @@ public final class WeatherActivity extends Activity {
     private int searchId; // City searches are independent of forecast refreshes.
     private Forecast.Report lastReport;
     private Date updatedAt;
+    /** Place name shown on the page: reverse-geocoded device location when a fix was used, else the saved city. */
+    private String shownPlace;
     /** Saved choices, falling back to options.xml until the owner changes them. */
     private int forecastDays;
     private boolean showHumidity;
@@ -70,7 +81,7 @@ public final class WeatherActivity extends Activity {
         changeCity.setOnClickListener(v -> pickCity());
         findViewById(R.id.weatherSettings).setOnClickListener(v -> settings());
         changeCity.requestFocus();
-        if (!place.contains("name")) {
+        if (!place.contains("name") && !hasLocationPermission()) {
             message.setText(R.string.pick_first);
             pickCity();
         }
@@ -80,7 +91,7 @@ public final class WeatherActivity extends Activity {
     protected void onResume() {
         super.onResume();
         resumed = true;
-        if (place.contains("name")) refresh();
+        if (place.contains("name") || hasLocationPermission()) refresh();
     }
 
     @Override
@@ -98,14 +109,100 @@ public final class WeatherActivity extends Activity {
         io.shutdownNow();
     }
 
+    private boolean hasLocationPermission() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /**
+     * The device's own position, the same way the launcher's weather line gets it: the newest last-known fix from
+     * any enabled provider, or one single update from fused, network then GPS (up to 6 s each). Runs on the io
+     * thread; callbacks land on the main looper. Null when the permission is missing or no fix arrives.
+     */
+    private double[] deviceLocation() {
+        try {
+            LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            if (lm == null || !hasLocationPermission()) return null;
+            Location best = null;
+            for (String provider : lm.getProviders(true)) {
+                try {
+                    Location l = lm.getLastKnownLocation(provider);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                } catch (Exception ignored) {
+                }
+            }
+            if (best == null) {
+                final Location[] holder = new Location[1];
+                final CountDownLatch latch = new CountDownLatch(1);
+                LocationListener listener = new LocationListener() {
+                    @Override public void onLocationChanged(Location location) {
+                        holder[0] = location;
+                        latch.countDown();
+                    }
+                    @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+                    @Override public void onProviderEnabled(String provider) {}
+                    @Override public void onProviderDisabled(String provider) {}
+                };
+                for (String provider : new String[] {"fused", LocationManager.NETWORK_PROVIDER,
+                        LocationManager.GPS_PROVIDER}) {
+                    try {
+                        if (!lm.getAllProviders().contains(provider) || !lm.isProviderEnabled(provider)) continue;
+                        lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper());
+                        latch.await(6, TimeUnit.SECONDS);
+                        lm.removeUpdates(listener);
+                        if (latch.getCount() == 0) break;
+                    } catch (Exception ignored) {
+                        try { lm.removeUpdates(listener); } catch (Exception ignored2) {}
+                    }
+                }
+                best = holder[0];
+            }
+            return best == null ? null : new double[] {best.getLatitude(), best.getLongitude()};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Place name for coordinates via the platform Geocoder, or null when it is unavailable. */
+    private String reversePlace(double latitude, double longitude) {
+        try {
+            if (!Geocoder.isPresent()) return null;
+            List<Address> found = new Geocoder(this, new Locale("id", "ID"))
+                    .getFromLocation(latitude, longitude, 1);
+            if (found == null || found.isEmpty()) return null;
+            Address a = found.get(0);
+            String name = a.getLocality();
+            if (name == null || name.isEmpty()) name = a.getSubAdminArea();
+            if (name == null || name.isEmpty()) name = a.getAdminArea();
+            return name;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void refresh() {
         main.removeCallbacks(tick);
-        if (!resumed || !place.contains("name")) return;
+        if (!resumed || (!place.contains("name") && !hasLocationPermission())) return;
         int request = ++requestId;
         int requestedDays = forecastDays;
-        double lat = Double.longBitsToDouble(place.getLong("lat", 0));
-        double lon = Double.longBitsToDouble(place.getLong("lon", 0));
         io.execute(() -> {
+            // Fork change: the device's position wins when a fix is available (so the add-on matches the
+            // launcher's weather line); the saved city is the fallback when there is no permission or no fix.
+            double[] fix = deviceLocation();
+            double lat;
+            double lon;
+            String label;
+            if (fix != null) {
+                lat = fix[0];
+                lon = fix[1];
+                String name = reversePlace(lat, lon);
+                label = name != null && !name.isEmpty() ? name : place.getString("name", "");
+            } else {
+                lat = Double.longBitsToDouble(place.getLong("lat", 0));
+                lon = Double.longBitsToDouble(place.getLong("lon", 0));
+                label = place.getString("name", "");
+            }
+            final String placeLabel = label;
             Forecast.Report report;
             try {
                 report = Forecast.fetch(lat, lon, requestedDays);
@@ -118,6 +215,7 @@ public final class WeatherActivity extends Activity {
                 if (result != null) {
                     lastReport = result;
                     updatedAt = new Date();
+                    shownPlace = placeLabel;
                     show(result);
                 }
                 else if (!shown) message.setText(R.string.offline);
@@ -129,7 +227,7 @@ public final class WeatherActivity extends Activity {
     private void show(Forecast.Report r) {
         shown = true;
         root.setBackground(Forecast.backdrop(r.code, r.day));
-        ((TextView) findViewById(R.id.place)).setText(place.getString("name", ""));
+        ((TextView) findViewById(R.id.place)).setText(shownPlace != null ? shownPlace : place.getString("name", ""));
         ((TextView) findViewById(R.id.temp)).setText(Forecast.degrees(r.tempC, fahrenheit) + "°");
         ((TextView) findViewById(R.id.sky)).setText(Forecast.sky(r.code, r.day));
         StringBuilder feels = new StringBuilder();
