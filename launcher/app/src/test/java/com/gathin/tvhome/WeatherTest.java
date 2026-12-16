@@ -81,18 +81,59 @@ public class WeatherTest {
 
     @Test
     public void formatsHomeLine() {
-        assertEquals("\u2601\uFE0F Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3));
-        assertEquals("\u2600\uFE0F Cirebon · 30°C · Cerah", Weather.line("  Cirebon ", 30.4, 0));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3));
+        assertEquals("Cirebon\n\u2600\uFE0F 30°C · Cerah", Weather.line("  Cirebon ", 30.4, 0));
         assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0));
         assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line(null, 31.0, 0));
     }
 
     @Test
     public void formatsFahrenheitLine() {
-        assertEquals("\u2601\uFE0F Cirebon · 87°F · Mendung", Weather.line("Cirebon", 30.6, 3, true));
-        assertEquals("\u2600\uFE0F Cirebon · 32°F · Cerah", Weather.line("Cirebon", 0.0, 0, true));
-        assertEquals("\u2601\uFE0F Cirebon · 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false));
+        assertEquals("Cirebon\n\u2601\uFE0F 87°F · Mendung", Weather.line("Cirebon", 30.6, 3, true));
+        assertEquals("Cirebon\n\u2600\uFE0F 32°F · Cerah", Weather.line("Cirebon", 0.0, 0, true));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false));
         assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0, false));
+    }
+
+    @Test
+    public void appendsAirQualityWhenKnown() {
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung\nAQI 152 · Unhealthy",
+                Weather.line("Cirebon", 30.6, 3, false, 152));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false, -1));
+        assertEquals("\u2600\uFE0F 31°C · Cerah\nAQI 42 · Good", Weather.line("", 31.0, 0, false, 42));
+    }
+
+    @Test
+    public void describesAqiCategoriesLikeTheWeatherAddon() {
+        assertEquals("", Weather.describeAqi(-1));
+        assertEquals("Good", Weather.describeAqi(0));
+        assertEquals("Good", Weather.describeAqi(50));
+        assertEquals("Moderate", Weather.describeAqi(51));
+        assertEquals("Moderate", Weather.describeAqi(100));
+        assertEquals("Unhealthy for sensitive groups", Weather.describeAqi(101));
+        assertEquals("Unhealthy for sensitive groups", Weather.describeAqi(150));
+        assertEquals("Unhealthy", Weather.describeAqi(151));
+        assertEquals("Unhealthy", Weather.describeAqi(200));
+        assertEquals("Very unhealthy", Weather.describeAqi(201));
+        assertEquals("Very unhealthy", Weather.describeAqi(300));
+        assertEquals("Hazardous", Weather.describeAqi(301));
+    }
+
+    @Test
+    public void buildsAirQualityUrl() {
+        assertEquals("https://air-quality-api.open-meteo.com/v1/air-quality"
+                + "?latitude=-6.7320&longitude=108.5523&current=us_aqi", Weather.aqiUrl(-6.732, 108.5523));
+    }
+
+    @Test
+    public void parsesUsAqiFromCurrentObject() {
+        String json = "{\"latitude\":-6.73,\"longitude\":108.55,"
+                + "\"current_units\":{\"us_aqi\":\"USAQI\"},"
+                + "\"current\":{\"time\":\"2026-12-16T22:00\",\"interval\":3600,\"us_aqi\":152}}";
+        assertEquals(152, Weather.parseAqi(json));
+        assertEquals(-1, Weather.parseAqi(null));
+        assertEquals(-1, Weather.parseAqi("{}"));
+        assertEquals(-1, Weather.parseAqi("{\"current\":{\"us_aqi\":null}}"));
     }
 
     @Test

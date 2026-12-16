@@ -2690,7 +2690,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (json == null) return null;
         double[] reading = Weather.parse(json);
         if (reading == null) return null;
-        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this));
+        int aqi = Weather.parseAqi(httpGet(Weather.aqiUrl(latitude, longitude)));
+        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this), aqi);
     }
 
     /** One quiet line, e.g. "CPU 8%  ·  Memory 430 MB free  ·  Storage 3.1 GB free". Runs off the main thread. */

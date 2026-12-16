@@ -22,6 +22,8 @@ final class Weather {
             Pattern.compile("\"longitude\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern GEO_NAME =
             Pattern.compile("\"name\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+    private static final Pattern AQI =
+            Pattern.compile("\"us_aqi\"\\s*:\\s*([0-9]+)");
 
     private Weather() {}
 
@@ -137,18 +139,67 @@ final class Weather {
         }
     }
 
+    /** Open-Meteo air-quality URL for the US AQI at a position (the service the Weather add-on uses). */
+    static String aqiUrl(double latitude, double longitude) {
+        return String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality"
+                + "?latitude=%.4f&longitude=%.4f&current=us_aqi", latitude, longitude);
+    }
+
+    /** US AQI from an Open-Meteo air-quality JSON, or -1 when the reading is absent (null, offline, bad JSON). */
+    static int parseAqi(String json) {
+        if (json == null) return -1;
+        String body = json;
+        int key = json.indexOf("\"current\"");
+        if (key >= 0) {
+            int open = json.indexOf('{', key);
+            int close = open < 0 ? -1 : json.indexOf('}', open + 1);
+            if (open >= 0 && close > open) body = json.substring(open, close + 1);
+        }
+        Matcher m = AQI.matcher(body);
+        if (!m.find()) return -1;
+        try {
+            return Integer.parseInt(m.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     /** The Home line, e.g. "☀️ Cirebon · 31°C · Cerah". */
     static String line(String city, double tempC, int code) {
-        return line(city, tempC, code, false);
+        return line(city, tempC, code, false, -1);
     }
 
     /** The Home line in the unit chosen on the TV: "☀️ Cirebon · 87°F · Cerah" when fahrenheit is true. */
     static String line(String city, double tempC, int code, boolean fahrenheit) {
+        return line(city, tempC, code, fahrenheit, -1);
+    }
+
+    /**
+     * US AQI category, the same wording as the Weather add-on: Good, Moderate, Unhealthy for sensitive groups,
+     * Unhealthy, Very unhealthy, Hazardous. Empty for aqi &lt; 0 (reading unavailable).
+     */
+    static String describeAqi(int aqi) {
+        if (aqi < 0) return "";
+        if (aqi <= 50) return "Good";
+        if (aqi <= 100) return "Moderate";
+        if (aqi <= 150) return "Unhealthy for sensitive groups";
+        if (aqi <= 200) return "Unhealthy";
+        if (aqi <= 300) return "Very unhealthy";
+        return "Hazardous";
+    }
+
+    /**
+     * The Home block, one piece per line: place, emoji + temperature + condition, and the air quality when known:
+     * "Cirebon\n☀️ 31°C · Cerah\nAQI 42 · Good". Without a place name the first line is left out; aqi &lt; 0 omits
+     * the last line.
+     */
+    static String line(String city, double tempC, int code, boolean fahrenheit, int aqi) {
         double value = fahrenheit ? tempC * 9 / 5 + 32 : tempC;
         String place = city == null ? "" : city.trim();
-        String reading = Math.round(value) + (fahrenheit ? "°F" : "°C") + " · " + describe(code);
-        String body = place.isEmpty() ? reading : place + " · " + reading;
-        return icon(code) + " " + body;
+        String reading = icon(code) + " " + Math.round(value) + (fahrenheit ? "°F" : "°C") + " · " + describe(code);
+        String out = place.isEmpty() ? reading : place + "\n" + reading;
+        if (aqi >= 0) out = out + "\nAQI " + aqi + " · " + describeAqi(aqi);
+        return out;
     }
 
     /** Open-Meteo forecast URL for the current temperature and weather code at a position. */
