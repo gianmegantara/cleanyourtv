@@ -115,6 +115,11 @@
     <string name="clock_format_24">24 jam</string>
     <!-- Fork: weather block wording, indexed by Weather.skyGroup() / Weather.aqiGroup(). -->
     <string name="weather_feels_like">Terasa seperti %1$d%2$s</string>
+    <string name="weather_forecast_today">Hari ini %1$d–%2$d%3$s</string>
+    <string name="weather_forecast_today_rain">Hari ini %1$d–%2$d%3$s · Hujan %4$d%%</string>
+    <string name="weather_forecast_state">Prakiraan · %1$s</string>
+    <string name="language_state">Bahasa · %1$s</string>
+    <string name="language_system">Sistem</string>
     <string-array name="weather_sky">
         <item>Cerah</item>
         <item>Sebagian cerah</item>

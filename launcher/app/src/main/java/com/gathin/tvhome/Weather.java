@@ -8,8 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Current weather for the Home line, from Open-Meteo (no API key). Pure Java so it runs in JVM unit tests
- * without the Android framework.
+ * Current weather and today's short forecast for the Home and screensaver lines, from Open-Meteo (no API key).
+ * Pure Java so it runs in JVM unit tests without the Android framework.
  */
 final class Weather {
     private static final Pattern TEMP =
@@ -18,6 +18,14 @@ final class Weather {
             Pattern.compile("\"apparent_temperature\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern CODE =
             Pattern.compile("\"weather_code\"\\s*:\\s*([0-9]+)");
+    private static final Pattern DAY =
+            Pattern.compile("\"is_day\"\\s*:\\s*([01])");
+    private static final Pattern DAILY_MAX =
+            Pattern.compile("\"temperature_2m_max\"\\s*:\\s*\\[\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern DAILY_MIN =
+            Pattern.compile("\"temperature_2m_min\"\\s*:\\s*\\[\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern DAILY_RAIN =
+            Pattern.compile("\"precipitation_probability_max\"\\s*:\\s*\\[\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern GEO_LAT =
             Pattern.compile("\"latitude\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern GEO_LON =
@@ -48,11 +56,12 @@ final class Weather {
     }
 
     /**
-     * Reads the current temperature (°C), WMO weather code and apparent ("feels like") temperature (°C)
-     * from an Open-Meteo forecast JSON. Only the "current" object is looked at, so the hourly arrays cannot
-     * be mistaken for it. The apparent temperature falls back to the air temperature when it is absent.
+     * Reads the current temperature (°C), WMO weather code, apparent ("feels like") temperature (°C) and the
+     * day/night flag (1 by day, 0 at night) from an Open-Meteo forecast JSON. Only the "current" object is looked
+     * at, so the hourly/daily arrays cannot be mistaken for it. The apparent temperature falls back to the air
+     * temperature when absent, and the day flag to 1 (day icons) when absent.
      *
-     * @return {temperatureC, weatherCode, apparentC}, or null when the JSON has no usable current reading
+     * @return {temperatureC, weatherCode, apparentC, isDay}, or null when the JSON has no usable current reading
      */
     static double[] parse(String json) {
         if (json == null) return null;
@@ -69,7 +78,27 @@ final class Weather {
             double temp = Double.parseDouble(t.group(1));
             Matcher f = FEELS.matcher(current);
             double feels = f.find() ? Double.parseDouble(f.group(1)) : temp;
-            return new double[] {temp, Integer.parseInt(c.group(1)), feels};
+            Matcher d = DAY.matcher(current);
+            double day = d.find() ? Double.parseDouble(d.group(1)) : 1;
+            return new double[] {temp, Integer.parseInt(c.group(1)), feels, day};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Today's daily summary from an Open-Meteo forecast JSON: {maxC, minC, rainPercent} (rainPercent NaN when the
+     * precipitation chance is absent), or null when the high/low are missing (null, offline, bad JSON).
+     */
+    static double[] parseDaily(String json) {
+        if (json == null) return null;
+        Matcher max = DAILY_MAX.matcher(json);
+        Matcher min = DAILY_MIN.matcher(json);
+        if (!max.find() || !min.find()) return null;
+        try {
+            Matcher rain = DAILY_RAIN.matcher(json);
+            double rainPercent = rain.find() ? Double.parseDouble(rain.group(1)) : Double.NaN;
+            return new double[] {Double.parseDouble(max.group(1)), Double.parseDouble(min.group(1)), rainPercent};
         } catch (NumberFormatException e) {
             return null;
         }
@@ -83,6 +112,8 @@ final class Weather {
         String aqi(int aqi);
         /** Apparent temperature, e.g. "Feels like 33°C". */
         String feelsLike(long degrees, String unit);
+        /** Today's range and rain chance, e.g. "Today 24–32°C · Rain 80%"; rainPercent &lt; 0 omits the rain. */
+        String forecast(long low, long high, String unit, int rainPercent);
     }
 
     /**
@@ -123,7 +154,25 @@ final class Weather {
         }
     }
 
-    /** Weather emoji for a WMO weather code, shown before the place on Home and on the screensaver. */
+    /**
+     * Weather emoji for a WMO weather code and day/night flag, shown before the temperature on Home and on the
+     * screensaver. Clear and partly cloudy nights get a moon or plain cloud instead of the daytime sun; rain,
+     * snow, fog and thunderstorm icons have no day/night variant.
+     */
+    static String icon(int code, boolean day) {
+        if (!day) {
+            switch (code) {
+                case 0:
+                case 1: return "\uD83C\uDF19";              // crescent moon, clear night
+                case 2:
+                case 3: return "\u2601\uFE0F";              // cloud, partly cloudy or overcast night
+                default: break;                             // precipitation icons are the same at night
+            }
+        }
+        return icon(code);
+    }
+
+    /** Daytime weather emoji for a WMO weather code. */
     static String icon(int code) {
         switch (code) {
             case 0: return "\u2600\uFE0F";                  // sun, clear
@@ -185,17 +234,22 @@ final class Weather {
 
     /**
      * The Home line, one piece per line: place, emoji + temperature + condition, and the air quality when known:
-     * "Cirebon\n☀️ 31°C · Clear\nAQI 42 · Good". Without a place name the first line is left out; aqi &lt; 0
-     * omits the last line. When the apparent ("feels like") temperature is known the second line also carries it:
-     * "☀️ 31°C · Feels like 33°C · Clear" (left out when feelsC is NaN). Units follow fahrenheit; aqi &lt; 0
-     * omits the air-quality line. All wording comes from labels, so it follows the system language.
+     * "Cirebon\n☀️ 31°C · Feels like 33°C · Clear\nAQI 42 · Good". Without a place name the first line is left out;
+     * the "feels like" part is left out when feelsC is NaN and the air-quality line when aqi &lt; 0. Units follow
+     * fahrenheit. All wording comes from labels, so it follows the system language. Daytime icons.
      */
     static String line(String city, double tempC, int code, boolean fahrenheit, int aqi, double feelsC,
                        Labels labels) {
+        return line(city, tempC, code, fahrenheit, aqi, feelsC, true, labels);
+    }
+
+    /** Same as {@link #line(String, double, int, boolean, int, double, Labels)}, with night icons when day is false. */
+    static String line(String city, double tempC, int code, boolean fahrenheit, int aqi, double feelsC,
+                       boolean day, Labels labels) {
         double value = fahrenheit ? tempC * 9 / 5 + 32 : tempC;
         String unit = fahrenheit ? "°F" : "°C";
         String place = city == null ? "" : city.trim();
-        String reading = icon(code) + " " + Math.round(value) + unit;
+        String reading = icon(code, day) + " " + Math.round(value) + unit;
         if (!Double.isNaN(feelsC)) {
             double feels = fahrenheit ? feelsC * 9 / 5 + 32 : feelsC;
             reading = reading + " · " + labels.feelsLike(Math.round(feels), unit);
@@ -207,6 +261,14 @@ final class Weather {
             out = out + "\nAQI " + aqi + (category == null || category.isEmpty() ? "" : " · " + category);
         }
         return out;
+    }
+
+    /** Today's short forecast line built through labels, e.g. "Today 24–32°C · Rain 80%"; rainPercent &lt; 0 omits rain. */
+    static String forecast(double maxC, double minC, boolean fahrenheit, int rainPercent, Labels labels) {
+        double highValue = fahrenheit ? maxC * 9 / 5 + 32 : maxC;
+        double lowValue = fahrenheit ? minC * 9 / 5 + 32 : minC;
+        return labels.forecast(Math.round(lowValue), Math.round(highValue),
+                fahrenheit ? "°F" : "°C", rainPercent);
     }
 
     /**
@@ -224,11 +286,13 @@ final class Weather {
         return 5;
     }
 
-    /** Open-Meteo forecast URL for the current temperature, apparent temperature and weather code at a position. */
+    /** Open-Meteo forecast URL: current conditions plus today's high, low and rain chance at a position. */
     static String url(double latitude, double longitude) {
         return String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,apparent_temperature,weather_code&timezone=auto",
+                        + "&current=temperature_2m,apparent_temperature,weather_code,is_day"
+                        + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                        + "&forecast_days=1&timezone=auto",
                 latitude, longitude);
     }
 

@@ -31,7 +31,7 @@ public class ClockDream extends DreamService {
         setFullscreen(true);
         setScreenBright(false);
         setContentView(R.layout.dream_clock);
-        WeatherViews.bind(findViewById(R.id.dreamWeather), this);
+        WeatherViews.bind(findViewById(R.id.dreamWeather), findViewById(R.id.dreamForecast), this);
         ClockFormat.apply(getWindow().getDecorView(), Config.load(this).clockFormat);
         scene = new ClockScene(getWindow().getDecorView());
         scene.useHomeWallpaper(this);

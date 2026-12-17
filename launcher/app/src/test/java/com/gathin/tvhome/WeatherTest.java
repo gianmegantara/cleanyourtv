@@ -35,6 +35,10 @@ public class WeatherTest {
         @Override public String sky(int code) { return SKY[Weather.skyGroup(code)]; }
         @Override public String aqi(int aqi) { return AQI[Weather.aqiGroup(aqi)]; }
         @Override public String feelsLike(long degrees, String unit) { return "Feels like " + degrees + unit; }
+        @Override public String forecast(long low, long high, String unit, int rainPercent) {
+            return "Today " + low + "–" + high + unit
+                    + (rainPercent < 0 ? "" : " · Rain " + rainPercent + "%");
+        }
     };
 
     // The wording of res/values-in/strings.xml, to prove the block follows the language it is given.
@@ -50,6 +54,10 @@ public class WeatherTest {
                     "Sangat tidak sehat", "Berbahaya"}[Weather.aqiGroup(aqi)];
         }
         @Override public String feelsLike(long degrees, String unit) { return "Terasa seperti " + degrees + unit; }
+        @Override public String forecast(long low, long high, String unit, int rainPercent) {
+            return "Hari ini " + low + "–" + high + unit
+                    + (rainPercent < 0 ? "" : " · Hujan " + rainPercent + "%");
+        }
     };
 
     @Test
@@ -227,7 +235,9 @@ public class WeatherTest {
     @Test
     public void buildsOpenMeteoUrlFromCoordinates() {
         assertEquals("https://api.open-meteo.com/v1/forecast?latitude=-6.7320&longitude=108.5523"
-                + "&current=temperature_2m,apparent_temperature,weather_code&timezone=auto",
+                + "&current=temperature_2m,apparent_temperature,weather_code,is_day"
+                + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                + "&forecast_days=1&timezone=auto",
                 Weather.url(-6.732, 108.5523));
     }
 
@@ -253,5 +263,75 @@ public class WeatherTest {
         assertNull(Weather.geocode(null));
         assertNull(Weather.geocode("{\"generationtime_ms\":0.4}"));
         assertNull(Weather.geocode("{\"results\":[]}"));
+    }
+
+    @Test
+    public void parsesDayNightFlag() {
+        // SAMPLE has no is_day: daytime icons are kept as before.
+        double[] day = Weather.parse(SAMPLE);
+        assertNotNull(day);
+        assertEquals(1, day[3], 0.0001);
+        double[] night = Weather.parse("{\"current\":{\"temperature_2m\":25.0,\"weather_code\":0,"
+                + "\"is_day\":0}}");
+        assertNotNull(night);
+        assertEquals(0, night[3], 0.0001);
+        // current_units carries "is_day":"" (a string), which must not be read as the value.
+        double[] withUnits = Weather.parse("{\"current_units\":{\"is_day\":\"\"},"
+                + "\"current\":{\"temperature_2m\":25.0,\"weather_code\":0,\"is_day\":0}}");
+        assertNotNull(withUnits);
+        assertEquals(0, withUnits[3], 0.0001);
+    }
+
+    @Test
+    public void usesMoonAndCloudIconsAtNight() {
+        assertEquals("\uD83C\uDF19", Weather.icon(0, false));
+        assertEquals("\uD83C\uDF19", Weather.icon(1, false));
+        assertEquals("\u2601\uFE0F", Weather.icon(2, false));
+        assertEquals("\u2601\uFE0F", Weather.icon(3, false));
+        // Precipitation, fog, snow and thunderstorm icons have no day/night variant.
+        assertEquals("\u2601\uFE0F", Weather.icon(3, true));
+        assertEquals("\uD83C\uDF27\uFE0F", Weather.icon(61, false));
+        assertEquals("\uD83C\uDF2B\uFE0F", Weather.icon(48, false));
+        assertEquals("\u2744\uFE0F", Weather.icon(73, false));
+        assertEquals("\u26C8\uFE0F", Weather.icon(95, false));
+        assertEquals("\uD83C\uDF24\uFE0F", Weather.icon(1234, false));
+    }
+
+    @Test
+    public void formatsNightLine() {
+        assertEquals("Cirebon\n\uD83C\uDF19 25°C · Clear",
+                Weather.line("Cirebon", 25.0, 0, false, -1, Double.NaN, false, ENGLISH));
+        assertEquals("Cirebon\n\u2601\uFE0F 27°C · Feels like 30°C · Partly cloudy\nAQI 80 · Moderate",
+                Weather.line("Cirebon", 26.6, 2, false, 80, 29.8, false, ENGLISH));
+    }
+
+    @Test
+    public void parsesTodaysHighLowAndRainChance() {
+        String json = "{\"daily_units\":{\"time\":\"iso8601\",\"temperature_2m_max\":\"°C\","
+                + "\"temperature_2m_min\":\"°C\",\"precipitation_probability_max\":\"%\"},"
+                + "\"daily\":{\"time\":[\"2026-12-17\"],\"temperature_2m_max\":[31.8],"
+                + "\"temperature_2m_min\":[24.6],\"precipitation_probability_max\":[85]}}";
+        double[] daily = Weather.parseDaily(json);
+        assertNotNull(daily);
+        assertEquals(31.8, daily[0], 0.0001);
+        assertEquals(24.6, daily[1], 0.0001);
+        assertEquals(85.0, daily[2], 0.0001);
+        // Missing rain chance is NaN, not a reason to drop the range.
+        double[] noRain = Weather.parseDaily("{\"daily\":{\"temperature_2m_max\":[31.0],"
+                + "\"temperature_2m_min\":[24.0],\"precipitation_probability_max\":[null]}}");
+        assertNotNull(noRain);
+        assertTrue(Double.isNaN(noRain[2]));
+        assertNull(Weather.parseDaily(SAMPLE));
+        assertNull(Weather.parseDaily(null));
+        assertNull(Weather.parseDaily("{}"));
+    }
+
+    @Test
+    public void formatsTodayForecastInBothLanguagesAndUnits() {
+        assertEquals("Today 25–32°C · Rain 85%", Weather.forecast(31.8, 24.6, false, 85, ENGLISH));
+        assertEquals("Today 25–32°C", Weather.forecast(31.8, 24.6, false, -1, ENGLISH));
+        assertEquals("Today 76–89°F · Rain 20%", Weather.forecast(31.8, 24.6, true, 20, ENGLISH));
+        assertEquals("Hari ini 25–32°C · Hujan 85%", Weather.forecast(31.8, 24.6, false, 85, INDONESIAN));
+        assertEquals("Hari ini 25–32°C", Weather.forecast(31.8, 24.6, false, -1, INDONESIAN));
     }
 }

@@ -183,6 +183,13 @@
     <!-- Fork: weather block wording (Home and screensaver) follows the TV/launcher language, like the Weather add-on.
          weather_sky is indexed by Weather.skyGroup(), weather_aqi by Weather.aqiGroup(). -->
     <string name="weather_feels_like">Feels like %1$d%2$s</string>
+    <string name="weather_forecast_today">Today %1$d–%2$d%3$s</string>
+    <string name="weather_forecast_today_rain">Today %1$d–%2$d%3$s · Rain %4$d%%</string>
+    <string name="weather_forecast_state">Forecast · %1$s</string>
+    <string name="language_state">Language · %1$s</string>
+    <string name="language_system">System</string>
+    <string name="language_english" translatable="false">English</string>
+    <string name="language_indonesian" translatable="false">Bahasa Indonesia</string>
     <string-array name="weather_sky">
         <item>Clear</item>
         <item>Mostly clear</item>

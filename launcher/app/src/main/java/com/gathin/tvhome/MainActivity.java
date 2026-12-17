@@ -226,6 +226,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final Runnable turnTick = this::updatePanel;
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
     private boolean showStats;
+    /** Cache layout version in SharedPreferences "weather"; bump to refetch lines written by older builds. */
+    private static final int WEATHER_SCHEMA = 3;
+
     /** config.xml show_weather: Open-Meteo reading under the date on Home (fork only, needs INTERNET). */
     private boolean showWeather;
     private TextView weather;
@@ -2525,8 +2528,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         SharedPreferences prefs = getSharedPreferences("weather", MODE_PRIVATE);
         final long refreshMs = WeatherPrefs.refreshMs(this);
         // The stored line is already worded in one language; refetch when the system/launcher language changes.
+        // Bumping the schema refreshes caches written before the day/night icons and short forecast existed.
         final String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
-        boolean sameLang = lang.equals(prefs.getString("lang", null));
+        final boolean sameLang = lang.equals(prefs.getString("lang", null))
+                && prefs.getInt("schema", 0) == WEATHER_SCHEMA;
         String cached = prefs.getString("line", null);
         if (weather != null && cached != null && sameLang) {
             weather.setText(cached);
@@ -2542,11 +2547,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (weatherBg != bg) return;
                 long last = prefs.getLong("fetched_at", 0);
                 if (!Weather.isFresh(last, System.currentTimeMillis(), refreshMs)
-                        || !lang.equals(prefs.getString("lang", null))) {
-                    String line = fetchWeatherLine();
-                    if (line != null) {
-                        prefs.edit().putString("line", line).putString("lang", lang)
-                                .putLong("fetched_at", System.currentTimeMillis()).apply();
+                        || !lang.equals(prefs.getString("lang", null))
+                        || prefs.getInt("schema", 0) != WEATHER_SCHEMA) {
+                    String[] fetched = fetchWeather();
+                    if (fetched != null && fetched[0] != null) {
+                        SharedPreferences.Editor edit = prefs.edit().putString("line", fetched[0])
+                                .putString("lang", lang).putInt("schema", WEATHER_SCHEMA)
+                                .putLong("fetched_at", System.currentTimeMillis());
+                        if (fetched[1] != null) edit.putString("forecast", fetched[1]);
+                        else edit.remove("forecast");
+                        edit.apply();
                     }
                 }
                 final String line = prefs.getString("line", null);
@@ -2670,9 +2680,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /**
      * One Open-Meteo reading for the device's location; falls back to geocoding weather_city when the TV has
-     * no location fix (no coordinates are stored in config). Off the main thread.
+     * no location fix (no coordinates are stored in config). Returns {home line, today's forecast line} (the
+     * forecast may be null). Off the main thread.
      */
-    private String fetchWeatherLine() {
+    private String[] fetchWeather() {
         String city = WeatherPrefs.city(this);
         String label = city;
         double latitude;
@@ -2696,8 +2707,18 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         double[] reading = Weather.parse(json);
         if (reading == null) return null;
         int aqi = Weather.parseAqi(httpGet(Weather.aqiUrl(latitude, longitude)));
-        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this), aqi,
-                reading.length > 2 ? reading[2] : Double.NaN, new WeatherLabels(this));
+        boolean fahrenheit = WeatherPrefs.fahrenheit(this);
+        boolean day = reading.length < 4 || reading[3] != 0;
+        WeatherLabels labels = new WeatherLabels(this);
+        String line = Weather.line(label, reading[0], (int) reading[1], fahrenheit, aqi,
+                reading.length > 2 ? reading[2] : Double.NaN, day, labels);
+        String forecast = null;
+        double[] daily = Weather.parseDaily(json);
+        if (daily != null) {
+            int rain = Double.isNaN(daily[2]) ? -1 : (int) Math.round(daily[2]);
+            forecast = Weather.forecast(daily[0], daily[1], fahrenheit, rain, labels);
+        }
+        return new String[] {line, forecast};
     }
 
     /** One quiet line, e.g. "CPU 8%  ·  Memory 430 MB free  ·  Storage 3.1 GB free". Runs off the main thread. */

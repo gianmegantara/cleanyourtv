@@ -12,6 +12,7 @@ final class WeatherPrefs {
     static final String KEY_CITY = "weather_city";
     static final String KEY_UNIT = "weather_unit";
     static final String KEY_REFRESH = "weather_refresh_minutes";
+    static final String KEY_FORECAST = "weather_forecast";
     /** Minutes offered for the refresh row; a tap cycles through them. */
     static final int[] REFRESH_CHOICES = {15, 30, 60, 120};
 
@@ -23,6 +24,11 @@ final class WeatherPrefs {
 
     static boolean enabled(Context c) {
         return prefs(c).getBoolean(KEY_ENABLED, c.getResources().getBoolean(R.bool.show_weather));
+    }
+
+    /** Today's short forecast line under the weather block on the screensaver; on by default in this fork. */
+    static boolean forecastEnabled(Context c) {
+        return prefs(c).getBoolean(KEY_FORECAST, c.getResources().getBoolean(R.bool.show_weather_forecast));
     }
 
     /** Fallback city used when the TV has no location fix; config.xml weather_city when not overridden. */

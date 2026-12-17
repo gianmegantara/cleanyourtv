@@ -8,13 +8,13 @@ import android.content.res.Resources;
  * TV's language (or the launcher's locale override) exactly like the rest of the UI and the Weather add-on.
  */
 final class WeatherLabels implements Weather.Labels {
-    private final Context context;
+    private final Resources res;
     private final String[] sky;
     private final String[] aqi;
 
     WeatherLabels(Context context) {
-        this.context = context.getApplicationContext();
-        Resources res = context.getResources();
+        // The activity's (locale-wrapped) resources, not the application's: the on-TV language pick lives there.
+        res = context.getResources();
         sky = res.getStringArray(R.array.weather_sky);
         aqi = res.getStringArray(R.array.weather_aqi);
     }
@@ -33,6 +33,12 @@ final class WeatherLabels implements Weather.Labels {
 
     @Override
     public String feelsLike(long degrees, String unit) {
-        return context.getString(R.string.weather_feels_like, degrees, unit);
+        return res.getString(R.string.weather_feels_like, degrees, unit);
+    }
+
+    @Override
+    public String forecast(long low, long high, String unit, int rainPercent) {
+        if (rainPercent < 0) return res.getString(R.string.weather_forecast_today, low, high, unit);
+        return res.getString(R.string.weather_forecast_today_rain, low, high, unit, rainPercent);
     }
 }

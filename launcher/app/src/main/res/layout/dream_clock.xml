@@ -76,5 +76,20 @@
             android:fontFamily="@string/font_regular"
             android:letterSpacing="0.04"
             android:visibility="gone" />
+
+        <!-- Today's short forecast ("Today 24–32°C · Rain 80%") from the same cached reading, under the weather. -->
+        <TextView
+            android:id="@+id/dreamForecast"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_marginTop="2dp"
+            android:maxLines="1"
+            android:ellipsize="end"
+            android:textColor="#99FFFFFF"
+            android:textSize="16sp"
+            android:fontFamily="@string/font_regular"
+            android:letterSpacing="0.04"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>

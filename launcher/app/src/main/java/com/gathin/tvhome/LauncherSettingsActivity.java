@@ -41,10 +41,14 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView advancedChoice;
     private TextView followThemeChoice;
     private TextView openOnStartChoice;
+    private TextView languageChoice;
     private TextView weatherChoice;
     private TextView weatherCityChoice;
     private TextView weatherUnitChoice;
     private TextView weatherRefreshChoice;
+    private TextView weatherForecastChoice;
+    /** On-TV language tags: System/theme, English, Indonesian. */
+    private static final String[] LANGUAGES = {"", "en", "in"};
     private TextView statsChoice;
     private TextView screensaverAfterChoice;
     private TextView screensaverSleepChoice;
@@ -163,8 +167,24 @@ public final class LauncherSettingsActivity extends Activity {
             openOnStartChoice.setVisibility(View.VISIBLE);
             openOnStartChoice.setOnClickListener(v -> showOpenOnStartPicker());
         }
-        // Fork: weather choices (on/off, fallback city, unit, refresh interval). They live in the launcher's
-        // own preferences, not in a theme's config.json, so Follow theme leaves them alone.
+        // Fork: on-TV language override (System / English / Bahasa Indonesia). Stored in this launcher's own
+        // preferences so it wins over config.xml/config.json until "Follow theme" clears it.
+        languageChoice = findViewById(R.id.languageChoice);
+        languageChoice.setOnClickListener(v -> {
+            String current = choices.getString("locale", "");
+            int index = 0;
+            for (int i = 0; i < LANGUAGES.length; i++) {
+                if (LANGUAGES[i].equals(current)) {
+                    index = (i + 1) % LANGUAGES.length;
+                    break;
+                }
+            }
+            choices.edit().putString("locale", LANGUAGES[index]).apply();
+            changed();
+            recreate();   // re-attach the base context so this screen and Home reload in the new language
+        });
+        // Fork: weather choices (on/off, fallback city, unit, refresh interval, forecast). They live in the
+        // launcher's own preferences, not in a theme's config.json, so Follow theme leaves them alone.
         weatherChoice = findViewById(R.id.weatherChoice);
         weatherChoice.setOnClickListener(v -> {
             boolean enabled = !WeatherPrefs.enabled(this);
@@ -193,6 +213,13 @@ public final class LauncherSettingsActivity extends Activity {
                 }
             }
             choices.edit().putInt(WeatherPrefs.KEY_REFRESH, next).apply();
+            changed();
+            refresh();
+        });
+        weatherForecastChoice = findViewById(R.id.weatherForecastChoice);
+        weatherForecastChoice.setOnClickListener(v -> {
+            boolean enabled = !WeatherPrefs.forecastEnabled(this);
+            choices.edit().putBoolean(WeatherPrefs.KEY_FORECAST, enabled).apply();
             changed();
             refresh();
         });
@@ -226,7 +253,7 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
                     .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY)
-                    .remove("show_stats").commit();
+                    .remove("show_stats").remove("locale").commit();
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -387,14 +414,19 @@ public final class LauncherSettingsActivity extends Activity {
                         : wallpaperCurrent != null ? wallpaperCurrent
                         : getString(R.string.wallpaper_theme_default)));
         openOnStartChoice.setText(getString(R.string.open_on_start_state, openOnStartLabel()));
+        languageChoice.setText(getString(R.string.language_state, languageLabel()));
         boolean weatherOn = WeatherPrefs.enabled(this);
         weatherChoice.setText(getString(R.string.weather_state, getString(weatherOn ? R.string.on : R.string.off)));
         weatherCityChoice.setText(getString(R.string.weather_city_state, WeatherPrefs.city(this)));
         weatherUnitChoice.setText(getString(R.string.weather_unit_state, WeatherPrefs.fahrenheit(this) ? "°F" : "°C"));
         weatherRefreshChoice.setText(getString(R.string.weather_refresh_state, WeatherPrefs.refreshMinutes(this)));
+        boolean forecastOn = WeatherPrefs.forecastEnabled(this);
+        weatherForecastChoice.setText(getString(R.string.weather_forecast_state,
+                getString(forecastOn ? R.string.on : R.string.off)));
         weatherCityChoice.setAlpha(weatherOn ? 1f : 0.5f);
         weatherUnitChoice.setAlpha(weatherOn ? 1f : 0.5f);
         weatherRefreshChoice.setAlpha(weatherOn ? 1f : 0.5f);
+        weatherForecastChoice.setAlpha(weatherOn ? 1f : 0.5f);
         statsChoice.setText(getString(R.string.stats_state, getString(showStats ? R.string.on : R.string.off)));
         int idleMinutes = IdleTimeout.currentMinutes(this);
         screensaverAfterChoice.setText(getString(R.string.screensaver_after_state,
@@ -410,7 +442,15 @@ public final class LauncherSettingsActivity extends Activity {
                 || choices.contains("animations") || choices.contains("advanced_effects")
                 || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
                 || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY)
-                || choices.contains("show_stats");
+                || choices.contains("show_stats") || choices.contains("locale");
+    }
+
+    /** System (or the theme's language), English or Bahasa Indonesia, as saved by the language row. */
+    private String languageLabel() {
+        String tag = choices.getString("locale", "");
+        if ("en".equals(tag)) return getString(R.string.language_english);
+        if ("in".equals(tag)) return getString(R.string.language_indonesian);
+        return getString(R.string.language_system);
     }
 
     /** Fallback city typed on the TV; an empty value restores config.xml's weather_city. */
