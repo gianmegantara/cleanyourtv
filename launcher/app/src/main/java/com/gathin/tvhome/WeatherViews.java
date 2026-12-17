@@ -2,6 +2,7 @@ package com.gathin.tvhome;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.widget.TextView;
@@ -31,8 +32,9 @@ final class WeatherViews {
         }
         String time = DateFormat.getTimeFormat(context).format(new Date(fetchedAt));
         boolean offline = prefs.getBoolean("offline", false);
-        updated.setText(context.getString(offline ? R.string.weather_updated_offline : R.string.weather_updated,
-                time));
+        String stamp = context.getString(offline ? R.string.weather_updated_offline : R.string.weather_updated,
+                time);
+        if (!TextUtils.equals(updated.getText(), stamp)) updated.setText(stamp);
         updated.setVisibility(View.VISIBLE);
     }
 
@@ -42,7 +44,7 @@ final class WeatherViews {
             view.setVisibility(View.GONE);
             return;
         }
-        view.setText(text);
+        if (!TextUtils.equals(view.getText(), text)) view.setText(text);
         view.setVisibility(View.VISIBLE);
     }
 }

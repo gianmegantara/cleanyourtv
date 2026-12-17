@@ -9,6 +9,7 @@ import android.service.dreams.DreamService;
 public class ClockDream extends DreamService {
 
     private ClockScene scene;
+    private WeatherTicker weatherTicker;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable sleepRunnable = ScreensaverSleep::lockScreen;
 
@@ -31,6 +32,8 @@ public class ClockDream extends DreamService {
         setFullscreen(true);
         setScreenBright(false);
         setContentView(R.layout.dream_clock);
+        weatherTicker = new WeatherTicker(this, () -> WeatherViews.bind(findViewById(R.id.dreamWeather),
+                findViewById(R.id.dreamForecast), findViewById(R.id.dreamUpdated), this));
         WeatherViews.bind(findViewById(R.id.dreamWeather), findViewById(R.id.dreamForecast),
                 findViewById(R.id.dreamUpdated), this);
         ClockFormat.apply(getWindow().getDecorView(), Config.load(this).clockFormat);
@@ -42,12 +45,14 @@ public class ClockDream extends DreamService {
     public void onDreamingStarted() {
         super.onDreamingStarted();
         scene.start();
+        if (weatherTicker != null) weatherTicker.start();
         scheduleSleep();
     }
 
     @Override
     public void onDreamingStopped() {
         handler.removeCallbacks(sleepRunnable);
+        if (weatherTicker != null) weatherTicker.stop();
         scene.stop();
         super.onDreamingStopped();
     }
@@ -55,6 +60,7 @@ public class ClockDream extends DreamService {
     @Override
     public void onDetachedFromWindow() {
         handler.removeCallbacks(sleepRunnable);
+        if (weatherTicker != null) weatherTicker.stop();
         if (scene != null) scene.stop();
         super.onDetachedFromWindow();
     }

@@ -228,9 +228,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean showStats;
     /** Fork: release tile artwork on onStop when Home is hidden behind another app (Launcher settings toggle). */
     private boolean releaseTilesWhenHidden;
-    /** Cache layout version in SharedPreferences "weather"; bump to refetch lines written by older builds. */
-    private static final int WEATHER_SCHEMA = 3;
-
     /** config.xml show_weather: Open-Meteo reading under the date on Home (fork only, needs INTERNET). */
     private boolean showWeather;
     private TextView weather;
@@ -2547,7 +2544,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // Bumping the schema refreshes caches written before the day/night icons and short forecast existed.
         final String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
         final boolean sameLang = lang.equals(prefs.getString("lang", null))
-                && prefs.getInt("schema", 0) == WEATHER_SCHEMA;
+                && prefs.getInt("schema", 0) == WeatherPrefs.SCHEMA;
         String cached = prefs.getString("line", null);
         if (weather != null && cached != null && sameLang) {
             weather.setText(cached);
@@ -2564,19 +2561,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 long last = prefs.getLong("fetched_at", 0);
                 if (!Weather.isFresh(last, System.currentTimeMillis(), refreshMs)
                         || !lang.equals(prefs.getString("lang", null))
-                        || prefs.getInt("schema", 0) != WEATHER_SCHEMA) {
-                    String[] fetched = fetchWeather();
-                    if (fetched != null && fetched[0] != null) {
-                        SharedPreferences.Editor edit = prefs.edit().putString("line", fetched[0])
-                                .putString("lang", lang).putInt("schema", WEATHER_SCHEMA)
-                                .putLong("fetched_at", System.currentTimeMillis())
-                                .putBoolean("offline", false);
-                        if (fetched[1] != null) edit.putString("forecast", fetched[1]);
-                        else edit.remove("forecast");
-                        edit.apply();
-                    } else {
-                        prefs.edit().putBoolean("offline", true).apply();
-                    }
+                        || prefs.getInt("schema", 0) != WeatherPrefs.SCHEMA) {
+                    WeatherFetcher.store(prefs, WeatherFetcher.fetch(MainActivity.this), lang);
                 }
                 final String line = prefs.getString("line", null);
                 handler.post(() -> {
@@ -2617,146 +2603,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         weatherBg = null;
         // Paused: keep the last line on screen, like stats; hide it only when the feature is off.
         if (!showWeather && weather != null) weather.setVisibility(View.GONE);
-    }
-
-    /**
-     * Device position for the weather line: the newest last-known fix from any enabled provider, or one
-     * single update from fused, network then GPS (up to 6 s each). Returns {latitude, longitude} or null when
-     * the location permission is not granted or no fix arrives. Runs on the weather thread.
-     */
-    private double[] locate() {
-        try {
-            LocationManager lm = (LocationManager) getSystemService(LOCATION_SERVICE);
-            if (lm == null) return null;
-            boolean granted =
-                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                    || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-            if (!granted) return null;
-            Location best = null;
-            for (String provider : lm.getProviders(true)) {
-                try {
-                    Location l = lm.getLastKnownLocation(provider);
-                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
-                } catch (SecurityException | IllegalArgumentException ignored) {
-                }
-            }
-            if (best == null) {
-                final Location[] holder = new Location[1];
-                final CountDownLatch latch = new CountDownLatch(1);
-                LocationListener listener = new LocationListener() {
-                    @Override public void onLocationChanged(Location location) {
-                        holder[0] = location;
-                        latch.countDown();
-                    }
-                    @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
-                    @Override public void onProviderEnabled(String provider) {}
-                    @Override public void onProviderDisabled(String provider) {}
-                };
-                // Callbacks are delivered on the main looper: this thread waits on the latch, so a callback
-                // posted to this thread's own looper would never run. "fused" (Google Play services) is tried
-                // first, then network and GPS.
-                for (String provider : new String[] {"fused", LocationManager.NETWORK_PROVIDER,
-                        LocationManager.GPS_PROVIDER}) {
-                    try {
-                        if (!lm.getAllProviders().contains(provider) || !lm.isProviderEnabled(provider)) continue;
-                        lm.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper());
-                        latch.await(6, TimeUnit.SECONDS);
-                        lm.removeUpdates(listener);
-                        if (latch.getCount() == 0) break;
-                    } catch (Exception ignored) {
-                        try { lm.removeUpdates(listener); } catch (Exception ignored2) {}
-                    }
-                }
-                best = holder[0];
-            }
-            if (best == null) return null;
-            return new double[] {best.getLatitude(), best.getLongitude()};
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** City/locality name for coordinates via the platform Geocoder, or null when it is unavailable. */
-    private String reversePlace(double latitude, double longitude) {
-        try {
-            if (!Geocoder.isPresent()) return null;
-            List<Address> found = new Geocoder(this, new Locale("id", "ID"))
-                    .getFromLocation(latitude, longitude, 1);
-            if (found == null || found.isEmpty()) return null;
-            Address a = found.get(0);
-            String name = a.getLocality();
-            if (name == null || name.isEmpty()) name = a.getSubAdminArea();
-            if (name == null || name.isEmpty()) name = a.getAdminArea();
-            return name;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /** Plain HTTP GET of a URL body, or null on any error. Off the main thread. */
-    private String httpGet(String address) {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(address).openConnection();
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(8000);
-            connection.setRequestProperty("Accept", "application/json");
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) return null;
-            StringBuilder body = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
-                String text;
-                while ((text = reader.readLine()) != null) body.append(text);
-            }
-            return body.toString();
-        } catch (Exception e) {
-            return null;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    /**
-     * One Open-Meteo reading for the device's location; falls back to geocoding weather_city when the TV has
-     * no location fix (no coordinates are stored in config). Returns {home line, today's forecast line} (the
-     * forecast may be null). Off the main thread.
-     */
-    private String[] fetchWeather() {
-        String city = WeatherPrefs.city(this);
-        String label = city;
-        double latitude;
-        double longitude;
-        double[] fix = locate();
-        if (fix != null) {
-            latitude = fix[0];
-            longitude = fix[1];
-            String place = reversePlace(latitude, longitude);
-            if (place != null && !place.isEmpty()) label = place;
-        } else {
-            if (city == null || city.trim().isEmpty()) return null;
-            Weather.Place place = Weather.geocode(httpGet(Weather.geocodeUrl(city)));
-            if (place == null) return null;
-            latitude = place.latitude;
-            longitude = place.longitude;
-            if (!place.name.isEmpty()) label = place.name;
-        }
-        String json = httpGet(Weather.url(latitude, longitude));
-        if (json == null) return null;
-        double[] reading = Weather.parse(json);
-        if (reading == null) return null;
-        int aqi = Weather.parseAqi(httpGet(Weather.aqiUrl(latitude, longitude)));
-        boolean fahrenheit = WeatherPrefs.fahrenheit(this);
-        boolean day = reading.length < 4 || reading[3] != 0;
-        WeatherLabels labels = new WeatherLabels(this);
-        String line = Weather.line(label, reading[0], (int) reading[1], fahrenheit, aqi,
-                reading.length > 2 ? reading[2] : Double.NaN, day, labels);
-        String forecast = null;
-        double[] daily = Weather.parseDaily(json);
-        if (daily != null) {
-            int rain = Double.isNaN(daily[2]) ? -1 : (int) Math.round(daily[2]);
-            forecast = Weather.forecast(daily[0], daily[1], fahrenheit, rain, labels);
-        }
-        return new String[] {line, forecast};
     }
 
     /** One quiet line, e.g. "CPU 8%  ·  Memory 430 MB free  ·  Storage 3.1 GB free". Runs off the main thread. */

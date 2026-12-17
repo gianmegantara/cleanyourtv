@@ -13,6 +13,8 @@ final class WeatherPrefs {
     static final String KEY_UNIT = "weather_unit";
     static final String KEY_REFRESH = "weather_refresh_minutes";
     static final String KEY_FORECAST = "weather_forecast";
+    /** Cache layout version in SharedPreferences "weather"; bump to refetch lines written by older builds. */
+    static final int SCHEMA = 3;
     /** Minutes offered for the refresh row; a tap cycles through them. */
     static final int[] REFRESH_CHOICES = {15, 30, 60, 120};
 
