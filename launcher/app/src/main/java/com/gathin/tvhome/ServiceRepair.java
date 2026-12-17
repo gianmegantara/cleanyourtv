@@ -19,9 +19,17 @@ import java.util.Objects;
  * record when Android unbinds it (the user turned it off); a force stop kills the process before that, so the
  * record stays. Home starting again puts recorded helpers back on the list, when the installer granted
  * WRITE_SECURE_SETTINGS. With the flag off nothing is recorded and nothing is restored.
+ *
+ * Fork: on the first Home start after install the two remote key helpers are seeded into the record, so the APK
+ * binds them itself as soon as WRITE_SECURE_SETTINGS is granted (one-time adb grant); no adb settings put or
+ * theme push is needed for the binding, and it is repeated after updates, force stops and reboots. A helper turned
+ * off in Settings stays off because unbinding drops its record.
  */
 final class ServiceRepair {
     private static final String PREFS = "accessibility_helpers";
+    /** Record key marking that the initial helper seed ran, so turning a helper off in Settings sticks. */
+    private static final String SEEDED_KEY = "fork_helpers_seeded";
+    private static final Class<?>[] HELPERS = {InputKeyService.class, HomeKeyService.class};
 
     private ServiceRepair() {
     }
@@ -38,6 +46,7 @@ final class ServiceRepair {
         if (context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
                 != PackageManager.PERMISSION_GRANTED) return;
         try {
+            seedHelpers(context);
             ContentResolver cr = context.getContentResolver();
             String list = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
             List<ComponentName> enabled = new ArrayList<>();
@@ -49,6 +58,7 @@ final class ServiceRepair {
             }
             List<ComponentName> recorded = new ArrayList<>();
             for (String service : prefs(context).getAll().keySet()) {
+                if (SEEDED_KEY.equals(service)) continue;
                 recorded.add(new ComponentName(context.getPackageName(), service));
             }
             if (recorded.isEmpty()) return;
@@ -95,6 +105,19 @@ final class ServiceRepair {
         } catch (RuntimeException ignored) {
             // The setting is the system's; a refusal leaves the helper off, as before.
         }
+    }
+
+    /**
+     * Fork: the first time Home starts with WRITE_SECURE_SETTINGS granted, record both remote key helpers so they
+     * get bound without adb; later starts only restore helpers whose record is still there (a helper switched off
+     * in Settings unbinds and removes its record, so it stays off).
+     */
+    private static void seedHelpers(Context context) {
+        SharedPreferences p = prefs(context);
+        if (p.getBoolean(SEEDED_KEY, false)) return;
+        SharedPreferences.Editor edit = p.edit().putBoolean(SEEDED_KEY, true);
+        for (Class<?> service : HELPERS) edit.putBoolean(service.getName(), true);
+        edit.apply();
     }
 
     /** Writes the enabled list only while it still reads {@code expected}; an absent list counts as empty. */
