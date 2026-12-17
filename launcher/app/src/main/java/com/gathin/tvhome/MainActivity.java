@@ -129,7 +129,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     static int COLUMNS = 4;
     private boolean rtlAppGrid;
     private static final long MINUTE_MS = 60_000L;
-    private static final long STATS_MS = 10_000L;
+    private static final long STATS_MS = 30_000L;
     /**
      * 2025-01-01. TVs without a clock battery boot at the epoch (08:00 in China) and keep it until network
      * time arrives; the clock, date and greeting stay hidden before then.
@@ -407,6 +407,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         @Override
         public void onAvailable(@NonNull Network network) {
             handler.post(MainActivity.this::updateWifiLabel);
+            handler.post(MainActivity.this::refreshWeatherOnNetwork);
         }
 
         @Override
@@ -424,6 +425,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (validated && startPending != null) handler.post(openWhenOnline);
             if (validated == lastValidated) return;
             lastValidated = validated;
+            if (validated) handler.post(MainActivity.this::refreshWeatherOnNetwork);
             if (wifiNoInternetTint != null) handler.post(MainActivity.this::updateWifiLabel);
         }
     };
@@ -634,7 +636,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 .getBoolean("show_stats", cfg.showStats);
         releaseTilesWhenHidden = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
                 .getBoolean("release_tiles", cfg.releaseTilesWhenHidden);
-        inputsConnectedOnly = cfg.inputsConnectedOnly;
+        inputsConnectedOnly = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+                .getBoolean("inputs_connected_only", cfg.inputsConnectedOnly);
         inputsCecStateOnly = cfg.inputsCecStateOnly;
         shamsi = cfg.shamsiDate;
         lunarDate = findViewById(R.id.lunarDate);
@@ -2566,10 +2569,13 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                     if (fetched != null && fetched[0] != null) {
                         SharedPreferences.Editor edit = prefs.edit().putString("line", fetched[0])
                                 .putString("lang", lang).putInt("schema", WEATHER_SCHEMA)
-                                .putLong("fetched_at", System.currentTimeMillis());
+                                .putLong("fetched_at", System.currentTimeMillis())
+                                .putBoolean("offline", false);
                         if (fetched[1] != null) edit.putString("forecast", fetched[1]);
                         else edit.remove("forecast");
                         edit.apply();
+                    } else {
+                        prefs.edit().putBoolean("offline", true).apply();
                     }
                 }
                 final String line = prefs.getString("line", null);
@@ -2582,6 +2588,25 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
                 if (weatherBg == bg) bg.postDelayed(this, refreshMs);
             }
         });
+    }
+
+    /**
+     * Fork: Wi-Fi/Ethernet came back while Home is up. If the last attempt failed or nothing is cached, restart
+     * the weather worker so the reading refreshes at once instead of waiting for the next scheduled tick.
+     */
+    private void refreshWeatherOnNetwork() {
+        if (!resumed || !showWeather) return;
+        SharedPreferences prefs = getSharedPreferences("weather", MODE_PRIVATE);
+        long last = prefs.getLong("fetched_at", 0);
+        if (!prefs.getBoolean("offline", false)
+                && Weather.isFresh(last, System.currentTimeMillis(), WeatherPrefs.refreshMs(this))) return;
+        prefs.edit().remove("fetched_at").apply();
+        if (weatherThread != null) {
+            stopWeather();
+            startWeather();
+        } else {
+            startWeather();
+        }
     }
 
     private void stopWeather() {

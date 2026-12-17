@@ -5,10 +5,13 @@
   "app_keys": [
     "190:com.google.android.youtube.tv",
     "KEYCODE_TV_INPUT:inputs",
+    "hold:KEYCODE_TV_INPUT:wifi",
     "KEYCODE_GUIDE:guide:com.mitv.livetv",
     "KEYCODE_MACRO_1:library",
+    "hold:KEYCODE_MACRO_1:settings",
     "KEYCODE_PROG_GREEN:screensaver",
     "hold:KEYCODE_PROG_GREEN:sleep",
-    "scan:174:home"
+    "scan:174:home",
+    "hold:scan:174:sleep"
   ]
 }

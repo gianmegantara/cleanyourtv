@@ -119,6 +119,9 @@
     <string name="weather_forecast_today_rain">Hari ini %1$d–%2$d%3$s · Hujan %4$d%%</string>
     <string name="weather_forecast_state">Prakiraan · %1$s</string>
     <string name="release_tiles_state">Kuras cache tile saat Home tertutup · %1$s</string>
+    <string name="inputs_connected_state">Hanya input tersambung · %1$s</string>
+    <string name="weather_updated">Diperbarui %1$s</string>
+    <string name="weather_updated_offline">Diperbarui %1$s · Luring</string>
     <string name="backup_choice">Backup / pulihkan pilihan TV</string>
     <string name="backup_title">Backup pilihan TV</string>
     <string name="backup_export">Backup ke file</string>

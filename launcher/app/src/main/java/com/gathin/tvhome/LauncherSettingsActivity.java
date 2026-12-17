@@ -52,6 +52,7 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView statsChoice;
     private TextView screensaverAfterChoice;
     private TextView screensaverSleepChoice;
+    private TextView inputsConnectedChoice;
     private TextView releaseTilesChoice;
     private TextView backupChoice;
     private int columns;
@@ -62,6 +63,9 @@ public final class LauncherSettingsActivity extends Activity {
     private boolean advancedEffects;
     private boolean showStats;
     private boolean releaseTilesDefault;
+    private boolean inputsConnectedDefault;
+    /** A choice changed here: refresh the backup file quietly when the screen closes. */
+    private boolean backupDirty;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -83,6 +87,7 @@ public final class LauncherSettingsActivity extends Activity {
         advancedEffects = config.animations && config.advancedEffects;
         showStats = choices.getBoolean("show_stats", config.showStats);
         releaseTilesDefault = config.releaseTilesWhenHidden;
+        inputsConnectedDefault = config.inputsConnectedOnly;
 
         int[] ids = {R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7};
         for (int i = 0; i < ids.length; i++) {
@@ -251,6 +256,14 @@ public final class LauncherSettingsActivity extends Activity {
             changed();
             refresh();
         });
+        // Fork: the Inputs menu lists only connected inputs (the rest fold behind "More inputs").
+        inputsConnectedChoice = findViewById(R.id.inputsConnectedChoice);
+        inputsConnectedChoice.setOnClickListener(v -> {
+            boolean enabled = !choices.getBoolean("inputs_connected_only", inputsConnectedDefault);
+            choices.edit().putBoolean("inputs_connected_only", enabled).apply();
+            changed();
+            refresh();
+        });
         // Fork: release the tile cache while another app is in front (saves RAM, Home rebuilds on return).
         releaseTilesChoice = findViewById(R.id.releaseTilesChoice);
         releaseTilesChoice.setOnClickListener(v -> {
@@ -268,7 +281,8 @@ public final class LauncherSettingsActivity extends Activity {
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
                     .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY)
-                    .remove("show_stats").remove("locale").remove("release_tiles").commit();
+                    .remove("show_stats").remove("locale").remove("release_tiles")
+                    .remove("inputs_connected_only").commit();
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -393,8 +407,19 @@ public final class LauncherSettingsActivity extends Activity {
      */
     private void changed() {
         setResult(RESULT_OK);
+        backupDirty = true;
         choices.edit().putLong(Config.SETTINGS_REVISION_KEY,
                 choices.getLong(Config.SETTINGS_REVISION_KEY, 0) + 1).apply();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // Fork: keep the backup file current after any change made in this screen (quiet, no toast).
+        if (backupDirty) {
+            backupDirty = false;
+            SettingsBackup.export(this);
+        }
     }
 
     private void setAdvanced(boolean enabled) {
@@ -449,6 +474,9 @@ public final class LauncherSettingsActivity extends Activity {
         int sleepMinutes = ScreensaverSleep.minutes(this);
         screensaverSleepChoice.setText(getString(R.string.screensaver_sleep_state,
                 sleepMinutes == 0 ? getString(R.string.off) : getString(R.string.minutes_short, sleepMinutes)));
+        boolean inputsConnected = choices.getBoolean("inputs_connected_only", inputsConnectedDefault);
+        inputsConnectedChoice.setText(getString(R.string.inputs_connected_state,
+                getString(inputsConnected ? R.string.on : R.string.off)));
         boolean releaseTiles = choices.getBoolean("release_tiles", releaseTilesDefault);
         releaseTilesChoice.setText(getString(R.string.release_tiles_state,
                 getString(releaseTiles ? R.string.on : R.string.off)));
@@ -461,7 +489,7 @@ public final class LauncherSettingsActivity extends Activity {
                 || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
                 || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY)
                 || choices.contains("show_stats") || choices.contains("locale")
-                || choices.contains("release_tiles");
+                || choices.contains("release_tiles") || choices.contains("inputs_connected_only");
     }
 
     /** Export or restore the on-TV choices (typed JSON backup next to config.json). */

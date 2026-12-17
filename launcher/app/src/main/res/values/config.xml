@@ -260,12 +260,14 @@
              to launcherx; the Input button sends KEYCODE_TV_INPUT and should open this launcher's Inputs menu. -->
         <item>190:com.google.android.youtube.tv</item>
         <item>KEYCODE_TV_INPUT:inputs</item>
+        <item>hold:KEYCODE_TV_INPUT:wifi</item>
         <!-- EPG/Guide button (KEYCODE_GUIDE = 172): firmware routes it to launcherx (disabled), so open
              the Xiaomi Live TV app's program guide directly. -->
         <item>KEYCODE_GUIDE:guide:com.mitv.livetv</item>
         <!-- '*' button (KEYCODE_MACRO_1 = 313): firmware routes it to launcherx (disabled); remap to the
              App library (needs app_library=true). -->
         <item>KEYCODE_MACRO_1:library</item>
+        <item>hold:KEYCODE_MACRO_1:settings</item>
         <!-- Colour buttons: R/Y/B are intentionally NOT mapped. The Live TV EPG screen uses them
              (R=Channels, Y=-24h, B=+24h) and a global InputKeyService mapping would steal them from the EPG app.
              G (KEYCODE_PROG_GREEN) has no function anywhere on this TV: tap opens the Clock screensaver, hold
@@ -274,6 +276,7 @@
         <item>hold:KEYCODE_PROG_GREEN:sleep</item>
         <!-- Exit button (physical, KEYCODE_BACK with scanCode 174): go straight Home to leave the app. -->
         <item>scan:174:home</item>
+        <item>hold:scan:174:sleep</item>
         <!-- Hold Home: open the launcher's own Recent apps list (the Android TV overview belonged to launcherx). -->
         <item>hold:KEYCODE_HOME:recents</item>
     </string-array>
