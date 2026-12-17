@@ -8,6 +8,7 @@
     "KEYCODE_GUIDE:guide:com.mitv.livetv",
     "KEYCODE_MACRO_1:library",
     "KEYCODE_PROG_GREEN:screensaver",
+    "hold:KEYCODE_PROG_GREEN:sleep",
     "scan:174:home"
   ]
 }

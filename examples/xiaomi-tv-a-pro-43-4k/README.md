@@ -34,7 +34,7 @@ values are in `examples/xiaomi-tv-a-pro-43-4k/config.json`.
 | Input | `KEYCODE_TV_INPUT` | `KEYCODE_TV_INPUT:inputs` |
 | EPG | `KEYCODE_GUIDE` (172) | `KEYCODE_GUIDE:guide:com.mitv.livetv` (Live TV program guide) |
 | `*` | `KEYCODE_MACRO_1` (313) | `KEYCODE_MACRO_1:library` (App library) |
-| G (green) | `KEYCODE_PROG_GREEN` (184) | `KEYCODE_PROG_GREEN:screensaver` (Clock screensaver) |
+| G (green) | `KEYCODE_PROG_GREEN` (184) | `KEYCODE_PROG_GREEN:screensaver` (tap: Clock screensaver), `hold:KEYCODE_PROG_GREEN:sleep` (hold: standby) |
 | Exit | `KEYCODE_BACK`, scancode 174 | `scan:174:home` |
 | R / Y / B | `KEYCODE_PROG_RED` / `_YELLOW` / `_BLUE` | not mapped: the Live TV EPG uses them (Channels / -24H / +24H) |
 | Ch+/Ch- | `KEYCODE_CHANNEL_UP` / `_DOWN` | not mapped: zapping works inside Live TV |

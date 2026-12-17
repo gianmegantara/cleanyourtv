@@ -55,6 +55,14 @@ final class RecentApps {
         return parse(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, ""));
     }
 
+    /** Replaces the stored list (after pruning apps that were uninstalled or disabled). */
+    static void save(Context ctx, List<String> packages) {
+        if (ctx == null) return;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (packages == null || packages.isEmpty()) prefs.edit().remove(KEY).apply();
+        else prefs.edit().putString(KEY, String.join("\n", packages)).apply();
+    }
+
     /** Drops one package from the stored list (after closing it or removing it from the list). */
     static void remove(Context ctx, String pkg) {
         if (ctx == null || pkg == null) return;

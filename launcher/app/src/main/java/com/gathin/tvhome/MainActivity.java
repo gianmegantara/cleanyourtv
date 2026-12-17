@@ -226,6 +226,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private final Runnable turnTick = this::updatePanel;
     /** config.xml show_stats, overridable by a theme. Off: the line is gone and nothing is read. */
     private boolean showStats;
+    /** Fork: release tile artwork on onStop when Home is hidden behind another app (Launcher settings toggle). */
+    private boolean releaseTilesWhenHidden;
     /** Cache layout version in SharedPreferences "weather"; bump to refetch lines written by older builds. */
     private static final int WEATHER_SCHEMA = 3;
 
@@ -630,6 +632,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         rotationStart = SystemClock.elapsedRealtime();
         showStats = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
                 .getBoolean("show_stats", cfg.showStats);
+        releaseTilesWhenHidden = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE)
+                .getBoolean("release_tiles", cfg.releaseTilesWhenHidden);
         inputsConnectedOnly = cfg.inputsConnectedOnly;
         inputsCecStateOnly = cfg.inputsCecStateOnly;
         shamsi = cfg.shamsiDate;
@@ -1146,6 +1150,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             } catch (PackageManager.NameNotFoundException ignored) {
             }
         }
+        // Fork: drop uninstalled/disabled entries from the stored list too, not only from this dialog.
+        if (!pkgs.equals(RecentApps.list(this))) RecentApps.save(this, pkgs);
         if (pkgs.isEmpty()) {
             Toast.makeText(this, R.string.no_recent_apps, Toast.LENGTH_SHORT).show();
             return;
@@ -1532,6 +1538,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         android.app.ActivityManager.RunningAppProcessInfo state = new android.app.ActivityManager.RunningAppProcessInfo();
         android.app.ActivityManager.getMyMemoryState(state);
         if (MemoryTrimPolicy.shouldRelease(state.lastTrimLevel, started)) onTrimMemory(state.lastTrimLevel);
+        // Fork: optional eager release while another app is in front (the toggle in Launcher settings).
+        if (releaseTilesWhenHidden && grid.getAdapter() != null) releaseTileArtwork();
     }
 
     /**
@@ -1545,6 +1553,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
+        releaseTileArtwork();
+    }
+
+    /** Drops every tile's artwork so it can be rebuilt on the way back (onTrimMemory, or hidden with the toggle). */
+    private void releaseTileArtwork() {
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.

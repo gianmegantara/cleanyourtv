@@ -268,8 +268,10 @@
         <item>KEYCODE_MACRO_1:library</item>
         <!-- Colour buttons: R/Y/B are intentionally NOT mapped. The Live TV EPG screen uses them
              (R=Channels, Y=-24h, B=+24h) and a global InputKeyService mapping would steal them from the EPG app.
-             G (KEYCODE_PROG_GREEN) has no function anywhere on this TV, so map it to the Clock screensaver. -->
+             G (KEYCODE_PROG_GREEN) has no function anywhere on this TV: tap opens the Clock screensaver, hold
+             puts the TV to standby (the same lock-screen action "sleep" the screensaver screen-off uses). -->
         <item>KEYCODE_PROG_GREEN:screensaver</item>
+        <item>hold:KEYCODE_PROG_GREEN:sleep</item>
         <!-- Exit button (physical, KEYCODE_BACK with scanCode 174): go straight Home to leave the app. -->
         <item>scan:174:home</item>
         <!-- Hold Home: open the launcher's own Recent apps list (the Android TV overview belonged to launcherx). -->
@@ -420,8 +422,9 @@
          standby (some TVs, TCL among them, report an empty HDMI port as connected-standby, the same state a
          sleeping device has) and the AV jacks fold behind a "More inputs" row that expands the rest. An HDMI row
          whose state the TV cannot be trusted with stays. Off by default: every input is listed. Can also be set
-         with "inputs_connected_only" in a theme. -->
-    <bool name="inputs_connected_only">false</bool>
+         with "inputs_connected_only" in a theme. Fork default: true, so "No signal" HDMI/AV ports fold behind
+         "More inputs" instead of filling the Inputs menu. -->
+    <bool name="inputs_connected_only">true</bool>
     <!-- Only CEC device rows in the Inputs list show a connection state ("Steam Deck · HDMI 1  Connected"); bare HDMI
          ports show none. For TVs whose port states land on the wrong port: TCL UnionTV (Android 9) reports the empty
          HDMI 1 as connected and a device on HDMI 2 nowhere, while its CEC device list stays right. A device without
@@ -519,6 +522,12 @@
     <!-- One line under the clock: CPU, free memory and free storage. Off by default; a theme can set
          "show_stats": true. Nothing is read, and the clock does not move, while this is false. -->
     <bool name="show_stats">false</bool>
+
+    <!-- Fork: when Home goes fully behind another app, let go of every tile's artwork right away (the same
+         release onTrimMemory does under memory pressure) and rebuild when Home returns. Idle RAM use while
+         watching another app stays low; returning Home rebuilds the tiles (about 30 ms). Can be toggled on
+         the TV in Launcher settings. -->
+    <bool name="release_tiles_when_hidden">true</bool>
 
     <!-- Weather line under the date on Home, from Open-Meteo (no API key): "Cirebon · 31°C · Cerah".
          On by default in this fork only; it needs the INTERNET permission this fork adds to AndroidManifest.xml

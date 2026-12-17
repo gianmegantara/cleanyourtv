@@ -52,6 +52,8 @@ public final class LauncherSettingsActivity extends Activity {
     private TextView statsChoice;
     private TextView screensaverAfterChoice;
     private TextView screensaverSleepChoice;
+    private TextView releaseTilesChoice;
+    private TextView backupChoice;
     private int columns;
     private int rowsBelowDock;
     private int dockOpacity;
@@ -59,6 +61,7 @@ public final class LauncherSettingsActivity extends Activity {
     private boolean animations;
     private boolean advancedEffects;
     private boolean showStats;
+    private boolean releaseTilesDefault;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -79,6 +82,7 @@ public final class LauncherSettingsActivity extends Activity {
         animations = config.animations;
         advancedEffects = config.animations && config.advancedEffects;
         showStats = choices.getBoolean("show_stats", config.showStats);
+        releaseTilesDefault = config.releaseTilesWhenHidden;
 
         int[] ids = {R.id.columns4, R.id.columns5, R.id.columns6, R.id.columns7};
         for (int i = 0; i < ids.length; i++) {
@@ -247,13 +251,24 @@ public final class LauncherSettingsActivity extends Activity {
             changed();
             refresh();
         });
+        // Fork: release the tile cache while another app is in front (saves RAM, Home rebuilds on return).
+        releaseTilesChoice = findViewById(R.id.releaseTilesChoice);
+        releaseTilesChoice.setOnClickListener(v -> {
+            boolean enabled = !choices.getBoolean("release_tiles", releaseTilesDefault);
+            choices.edit().putBoolean("release_tiles", enabled).apply();
+            changed();
+            refresh();
+        });
+        // Fork: export/import every on-TV choice as a typed JSON backup in the launcher's files folder.
+        backupChoice = findViewById(R.id.backupChoice);
+        backupChoice.setOnClickListener(v -> showBackupDialog());
         followThemeChoice = findViewById(R.id.followThemeChoice);
         followThemeChoice.setOnClickListener(v -> {
             if (!hasOnTvChoices()) return;
             choices.edit().remove("columns").remove(Config.ROWS_BELOW_DOCK_KEY).remove("animations")
                     .remove("advanced_effects").remove(Config.WALLPAPER_CHOICE_KEY)
                     .remove(Config.DOCK_OPACITY_KEY).remove(Config.CLOCK_FORMAT_KEY).remove(OpenOnStart.KEY)
-                    .remove("show_stats").remove("locale").commit();
+                    .remove("show_stats").remove("locale").remove("release_tiles").commit();
             Config current = Config.load(this);
             columns = current.columns;
             rowsBelowDock = current.rowsBelowDock;
@@ -434,6 +449,9 @@ public final class LauncherSettingsActivity extends Activity {
         int sleepMinutes = ScreensaverSleep.minutes(this);
         screensaverSleepChoice.setText(getString(R.string.screensaver_sleep_state,
                 sleepMinutes == 0 ? getString(R.string.off) : getString(R.string.minutes_short, sleepMinutes)));
+        boolean releaseTiles = choices.getBoolean("release_tiles", releaseTilesDefault);
+        releaseTilesChoice.setText(getString(R.string.release_tiles_state,
+                getString(releaseTiles ? R.string.on : R.string.off)));
         followThemeChoice.setSelected(!hasOnTvChoices());
     }
 
@@ -442,7 +460,43 @@ public final class LauncherSettingsActivity extends Activity {
                 || choices.contains("animations") || choices.contains("advanced_effects")
                 || choices.contains(Config.WALLPAPER_CHOICE_KEY) || choices.contains(Config.DOCK_OPACITY_KEY)
                 || choices.contains(Config.CLOCK_FORMAT_KEY) || choices.contains(OpenOnStart.KEY)
-                || choices.contains("show_stats") || choices.contains("locale");
+                || choices.contains("show_stats") || choices.contains("locale")
+                || choices.contains("release_tiles");
+    }
+
+    /** Export or restore the on-TV choices (typed JSON backup next to config.json). */
+    private void showBackupDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.backup_title)
+                .setItems(new String[]{getString(R.string.backup_export), getString(R.string.backup_import)},
+                        (dialog, which) -> {
+                            dialog.dismiss();
+                            if (which == 0) {
+                                File file = SettingsBackup.file(this);
+                                boolean ok = SettingsBackup.export(this);
+                                Toast.makeText(this, ok && file != null
+                                                ? getString(R.string.backup_saved, file.getAbsolutePath())
+                                                : getString(R.string.backup_failed),
+                                        Toast.LENGTH_LONG).show();
+                            } else {
+                                File file = SettingsBackup.file(this);
+                                if (file == null || !file.isFile()) {
+                                    Toast.makeText(this, R.string.backup_missing, Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                int count = SettingsBackup.restore(this);
+                                if (count < 0) {
+                                    Toast.makeText(this, R.string.backup_failed, Toast.LENGTH_LONG).show();
+                                    return;
+                                }
+                                changed();
+                                Toast.makeText(this, getString(R.string.backup_restored, count),
+                                        Toast.LENGTH_SHORT).show();
+                                recreate();   // the restored language/choices show at once
+                            }
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     /** System (or the theme's language), English or Bahasa Indonesia, as saved by the language row. */
