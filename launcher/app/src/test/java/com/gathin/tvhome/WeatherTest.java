@@ -15,7 +15,7 @@ public class WeatherTest {
             + "\"current_units\":{\"time\":\"iso8601\",\"interval\":\"seconds\","
             + "\"temperature_2m\":\"°C\",\"weather_code\":\"wmo code\"},"
             + "\"current\":{\"time\":\"2026-12-16T10:00\",\"interval\":900,"
-            + "\"temperature_2m\":30.6,\"weather_code\":3},"
+            + "\"temperature_2m\":30.6,\"apparent_temperature\":33.2,\"weather_code\":3},"
             + "\"hourly\":{\"time\":[\"2026-12-16T10:00\"],"
             + "\"temperature_2m\":[99.9],\"weather_code\":[0]}}";
 
@@ -24,12 +24,41 @@ public class WeatherTest {
             + "\"elevation\":5.0,\"feature_code\":\"PPL\",\"country_code\":\"ID\","
             + "\"admin1_id\":1749534,\"timezone\":\"Asia/Jakarta\"}],\"generationtime_ms\":0.4}";
 
+    // The same wording as res/values/strings.xml weather_sky / weather_aqi / weather_feels_like.
+    private static final String[] SKY = {"Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle",
+            "Freezing drizzle", "Light rain", "Rain", "Heavy rain", "Freezing rain", "Snow", "Snow grains",
+            "Rain showers", "Snow showers", "Thunderstorm", "Thunderstorm with hail", "Weather"};
+    private static final String[] AQI = {"Good", "Moderate", "Unhealthy for sensitive groups", "Unhealthy",
+            "Very unhealthy", "Hazardous"};
+
+    private static final Weather.Labels ENGLISH = new Weather.Labels() {
+        @Override public String sky(int code) { return SKY[Weather.skyGroup(code)]; }
+        @Override public String aqi(int aqi) { return AQI[Weather.aqiGroup(aqi)]; }
+        @Override public String feelsLike(long degrees, String unit) { return "Feels like " + degrees + unit; }
+    };
+
+    // The wording of res/values-in/strings.xml, to prove the block follows the language it is given.
+    private static final Weather.Labels INDONESIAN = new Weather.Labels() {
+        @Override public String sky(int code) {
+            return new String[] {"Cerah", "Sebagian cerah", "Berawan", "Mendung", "Berkabut", "Gerimis",
+                    "Gerimis beku", "Hujan ringan", "Hujan", "Hujan lebat", "Hujan beku", "Salju",
+                    "Butiran salju", "Hujan lokal", "Hujan salju", "Badai petir",
+                    "Badai petir disertai hujan es", "Cuaca"}[Weather.skyGroup(code)];
+        }
+        @Override public String aqi(int aqi) {
+            return new String[] {"Baik", "Sedang", "Tidak sehat bagi kelompok sensitif", "Tidak sehat",
+                    "Sangat tidak sehat", "Berbahaya"}[Weather.aqiGroup(aqi)];
+        }
+        @Override public String feelsLike(long degrees, String unit) { return "Terasa seperti " + degrees + unit; }
+    };
+
     @Test
     public void parsesCurrentTemperatureAndCode() {
         double[] reading = Weather.parse(SAMPLE);
         assertNotNull(reading);
         assertEquals(30.6, reading[0], 0.0001);
         assertEquals(3, (int) reading[1]);
+        assertEquals(33.2, reading[2], 0.0001);
     }
 
     @Test
@@ -39,6 +68,26 @@ public class WeatherTest {
         assertNotNull(reading);
         assertEquals(-2.4, reading[0], 0.0001);
         assertEquals(71, (int) reading[1]);
+        // No apparent_temperature in the reply: falls back to the air temperature.
+        assertEquals(-2.4, reading[2], 0.0001);
+    }
+
+    @Test
+    public void formatsFeelsLikeLine() {
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Feels like 33°C · Cloudy\nAQI 152 · Unhealthy",
+                Weather.line("Cirebon", 30.6, 3, false, 152, 33.2, ENGLISH));
+        assertEquals("Cirebon\n\u2601\uFE0F 87°F · Feels like 92°F · Cloudy\nAQI 152 · Unhealthy",
+                Weather.line("Cirebon", 30.6, 3, true, 152, 33.2, ENGLISH));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Feels like 33°C · Cloudy",
+                Weather.line("Cirebon", 30.6, 3, false, -1, 33.2, ENGLISH));
+    }
+
+    @Test
+    public void usesIndonesianWordingWhenLabelsAreIndonesian() {
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Terasa seperti 33°C · Mendung\nAQI 152 · Tidak sehat",
+                Weather.line("Cirebon", 30.6, 3, false, 152, 33.2, INDONESIAN));
+        assertEquals("Cirebon\n\u2600\uFE0F 30°C · Cerah\nAQI 42 · Baik",
+                Weather.line("Cirebon", 30.4, 0, false, 42, Double.NaN, INDONESIAN));
     }
 
     @Test
@@ -51,17 +100,33 @@ public class WeatherTest {
     }
 
     @Test
-    public void describesWmoCodesInIndonesian() {
-        assertEquals("Cerah", Weather.describe(0));
-        assertEquals("Mendung", Weather.describe(3));
-        assertEquals("Berkabut", Weather.describe(48));
-        assertEquals("Gerimis", Weather.describe(55));
-        assertEquals("Hujan ringan", Weather.describe(61));
-        assertEquals("Hujan lebat", Weather.describe(65));
-        assertEquals("Hujan lokal", Weather.describe(82));
-        assertEquals("Badai petir", Weather.describe(95));
-        assertEquals("Badai petir disertai hujan es", Weather.describe(99));
-        assertEquals("Cuaca", Weather.describe(1234));
+    public void mapsWmoCodesToTranslatedSkyWording() {
+        assertEquals("Clear", ENGLISH.sky(0));
+        assertEquals("Mostly clear", ENGLISH.sky(1));
+        assertEquals("Partly cloudy", ENGLISH.sky(2));
+        assertEquals("Cloudy", ENGLISH.sky(3));
+        assertEquals("Fog", ENGLISH.sky(45));
+        assertEquals("Fog", ENGLISH.sky(48));
+        assertEquals("Drizzle", ENGLISH.sky(53));
+        assertEquals("Freezing drizzle", ENGLISH.sky(57));
+        assertEquals("Light rain", ENGLISH.sky(61));
+        assertEquals("Rain", ENGLISH.sky(63));
+        assertEquals("Heavy rain", ENGLISH.sky(65));
+        assertEquals("Freezing rain", ENGLISH.sky(67));
+        assertEquals("Snow", ENGLISH.sky(73));
+        assertEquals("Snow grains", ENGLISH.sky(77));
+        assertEquals("Rain showers", ENGLISH.sky(81));
+        assertEquals("Snow showers", ENGLISH.sky(86));
+        assertEquals("Thunderstorm", ENGLISH.sky(95));
+        assertEquals("Thunderstorm with hail", ENGLISH.sky(99));
+        assertEquals("Weather", ENGLISH.sky(1234));
+        assertEquals("Mendung", INDONESIAN.sky(3));
+        assertEquals("Berkabut", INDONESIAN.sky(48));
+        assertEquals("Gerimis", INDONESIAN.sky(55));
+        assertEquals("Hujan ringan", INDONESIAN.sky(61));
+        assertEquals("Hujan lebat", INDONESIAN.sky(65));
+        assertEquals("Hujan lokal", INDONESIAN.sky(82));
+        assertEquals("Badai petir", INDONESIAN.sky(95));
     }
 
     @Test
@@ -81,42 +146,55 @@ public class WeatherTest {
 
     @Test
     public void formatsHomeLine() {
-        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3));
-        assertEquals("Cirebon\n\u2600\uFE0F 30°C · Cerah", Weather.line("  Cirebon ", 30.4, 0));
-        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0));
-        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line(null, 31.0, 0));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Cloudy",
+                Weather.line("Cirebon", 30.6, 3, false, -1, Double.NaN, ENGLISH));
+        assertEquals("Cirebon\n\u2600\uFE0F 30°C · Clear",
+                Weather.line("  Cirebon ", 30.4, 0, false, -1, Double.NaN, ENGLISH));
+        assertEquals("\u2600\uFE0F 31°C · Clear",
+                Weather.line("", 31.0, 0, false, -1, Double.NaN, ENGLISH));
+        assertEquals("\u2600\uFE0F 31°C · Clear",
+                Weather.line(null, 31.0, 0, false, -1, Double.NaN, ENGLISH));
     }
 
     @Test
     public void formatsFahrenheitLine() {
-        assertEquals("Cirebon\n\u2601\uFE0F 87°F · Mendung", Weather.line("Cirebon", 30.6, 3, true));
-        assertEquals("Cirebon\n\u2600\uFE0F 32°F · Cerah", Weather.line("Cirebon", 0.0, 0, true));
-        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false));
-        assertEquals("\u2600\uFE0F 31°C · Cerah", Weather.line("", 31.0, 0, false));
+        assertEquals("Cirebon\n\u2601\uFE0F 87°F · Cloudy",
+                Weather.line("Cirebon", 30.6, 3, true, -1, Double.NaN, ENGLISH));
+        assertEquals("Cirebon\n\u2600\uFE0F 32°F · Clear",
+                Weather.line("Cirebon", 0.0, 0, true, -1, Double.NaN, ENGLISH));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Cloudy",
+                Weather.line("Cirebon", 30.6, 3, false, -1, Double.NaN, ENGLISH));
+        assertEquals("\u2600\uFE0F 31°C · Clear",
+                Weather.line("", 31.0, 0, false, -1, Double.NaN, ENGLISH));
     }
 
     @Test
     public void appendsAirQualityWhenKnown() {
-        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung\nAQI 152 · Unhealthy",
-                Weather.line("Cirebon", 30.6, 3, false, 152));
-        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Mendung", Weather.line("Cirebon", 30.6, 3, false, -1));
-        assertEquals("\u2600\uFE0F 31°C · Cerah\nAQI 42 · Good", Weather.line("", 31.0, 0, false, 42));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Cloudy\nAQI 152 · Unhealthy",
+                Weather.line("Cirebon", 30.6, 3, false, 152, Double.NaN, ENGLISH));
+        assertEquals("Cirebon\n\u2601\uFE0F 31°C · Cloudy",
+                Weather.line("Cirebon", 30.6, 3, false, -1, Double.NaN, ENGLISH));
+        assertEquals("\u2600\uFE0F 31°C · Clear\nAQI 42 · Good",
+                Weather.line("", 31.0, 0, false, 42, Double.NaN, ENGLISH));
     }
 
     @Test
-    public void describesAqiCategoriesLikeTheWeatherAddon() {
-        assertEquals("", Weather.describeAqi(-1));
-        assertEquals("Good", Weather.describeAqi(0));
-        assertEquals("Good", Weather.describeAqi(50));
-        assertEquals("Moderate", Weather.describeAqi(51));
-        assertEquals("Moderate", Weather.describeAqi(100));
-        assertEquals("Unhealthy for sensitive groups", Weather.describeAqi(101));
-        assertEquals("Unhealthy for sensitive groups", Weather.describeAqi(150));
-        assertEquals("Unhealthy", Weather.describeAqi(151));
-        assertEquals("Unhealthy", Weather.describeAqi(200));
-        assertEquals("Very unhealthy", Weather.describeAqi(201));
-        assertEquals("Very unhealthy", Weather.describeAqi(300));
-        assertEquals("Hazardous", Weather.describeAqi(301));
+    public void mapsAqiToTranslatedCategoryLikeTheWeatherAddon() {
+        assertEquals(-1, Weather.aqiGroup(-1));
+        assertEquals("Good", ENGLISH.aqi(0));
+        assertEquals("Good", ENGLISH.aqi(50));
+        assertEquals("Moderate", ENGLISH.aqi(51));
+        assertEquals("Moderate", ENGLISH.aqi(100));
+        assertEquals("Unhealthy for sensitive groups", ENGLISH.aqi(101));
+        assertEquals("Unhealthy for sensitive groups", ENGLISH.aqi(150));
+        assertEquals("Unhealthy", ENGLISH.aqi(151));
+        assertEquals("Unhealthy", ENGLISH.aqi(200));
+        assertEquals("Very unhealthy", ENGLISH.aqi(201));
+        assertEquals("Very unhealthy", ENGLISH.aqi(300));
+        assertEquals("Hazardous", ENGLISH.aqi(301));
+        assertEquals("Baik", INDONESIAN.aqi(42));
+        assertEquals("Tidak sehat", INDONESIAN.aqi(152));
+        assertEquals("Berbahaya", INDONESIAN.aqi(301));
     }
 
     @Test
@@ -149,7 +227,7 @@ public class WeatherTest {
     @Test
     public void buildsOpenMeteoUrlFromCoordinates() {
         assertEquals("https://api.open-meteo.com/v1/forecast?latitude=-6.7320&longitude=108.5523"
-                + "&current=temperature_2m,weather_code&timezone=auto",
+                + "&current=temperature_2m,apparent_temperature,weather_code&timezone=auto",
                 Weather.url(-6.732, 108.5523));
     }
 

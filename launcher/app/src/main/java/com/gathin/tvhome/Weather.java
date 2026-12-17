@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 final class Weather {
     private static final Pattern TEMP =
             Pattern.compile("\"temperature_2m\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
+    private static final Pattern FEELS =
+            Pattern.compile("\"apparent_temperature\"\\s*:\\s*(-?[0-9]+(?:\\.[0-9]+)?)");
     private static final Pattern CODE =
             Pattern.compile("\"weather_code\"\\s*:\\s*([0-9]+)");
     private static final Pattern GEO_LAT =
@@ -46,10 +48,11 @@ final class Weather {
     }
 
     /**
-     * Reads the current temperature (°C) and WMO weather code from an Open-Meteo forecast JSON.
-     * Only the "current" object is looked at, so the hourly arrays cannot be mistaken for it.
+     * Reads the current temperature (°C), WMO weather code and apparent ("feels like") temperature (°C)
+     * from an Open-Meteo forecast JSON. Only the "current" object is looked at, so the hourly arrays cannot
+     * be mistaken for it. The apparent temperature falls back to the air temperature when it is absent.
      *
-     * @return {temperatureC, weatherCode}, or null when the JSON has no usable current reading
+     * @return {temperatureC, weatherCode, apparentC}, or null when the JSON has no usable current reading
      */
     static double[] parse(String json) {
         if (json == null) return null;
@@ -63,44 +66,60 @@ final class Weather {
         Matcher c = CODE.matcher(current);
         if (!t.find() || !c.find()) return null;
         try {
-            return new double[] {Double.parseDouble(t.group(1)), Integer.parseInt(c.group(1))};
+            double temp = Double.parseDouble(t.group(1));
+            Matcher f = FEELS.matcher(current);
+            double feels = f.find() ? Double.parseDouble(f.group(1)) : temp;
+            return new double[] {temp, Integer.parseInt(c.group(1)), feels};
         } catch (NumberFormatException e) {
             return null;
         }
     }
 
-    /** Short Indonesian description for a WMO weather code as returned by Open-Meteo. */
-    static String describe(int code) {
+    /** Wording for the weather block, supplied by the launcher from resources so it follows the language. */
+    interface Labels {
+        /** Condition for a WMO weather code, e.g. "Cloudy". */
+        String sky(int code);
+        /** Category of a US AQI value, e.g. "Unhealthy"; empty when unknown. */
+        String aqi(int aqi);
+        /** Apparent temperature, e.g. "Feels like 33°C". */
+        String feelsLike(long degrees, String unit);
+    }
+
+    /**
+     * Index into the translated sky wording (R.array.weather_sky, the Weather add-on's own English labels)
+     * for a WMO weather code as returned by Open-Meteo; the last entry is the generic "Weather".
+     */
+    static int skyGroup(int code) {
         switch (code) {
-            case 0: return "Cerah";
-            case 1: return "Sebagian cerah";
-            case 2: return "Berawan";
-            case 3: return "Mendung";
+            case 0: return 0;                          // Clear
+            case 1: return 1;                          // Mostly clear
+            case 2: return 2;                          // Partly cloudy
+            case 3: return 3;                          // Cloudy
             case 45:
-            case 48: return "Berkabut";
+            case 48: return 4;                         // Fog
             case 51:
             case 53:
-            case 55: return "Gerimis";
+            case 55: return 5;                         // Drizzle
             case 56:
-            case 57: return "Gerimis beku";
-            case 61: return "Hujan ringan";
-            case 63: return "Hujan";
-            case 65: return "Hujan lebat";
+            case 57: return 6;                         // Freezing drizzle
+            case 61: return 7;                         // Light rain
+            case 63: return 8;                         // Rain
+            case 65: return 9;                         // Heavy rain
             case 66:
-            case 67: return "Hujan beku";
+            case 67: return 10;                        // Freezing rain
             case 71:
             case 73:
-            case 75: return "Salju";
-            case 77: return "Butiran salju";
+            case 75: return 11;                        // Snow
+            case 77: return 12;                        // Snow grains
             case 80:
             case 81:
-            case 82: return "Hujan lokal";
+            case 82: return 13;                        // Rain showers
             case 85:
-            case 86: return "Hujan salju";
-            case 95: return "Badai petir";
+            case 86: return 14;                        // Snow showers
+            case 95: return 15;                        // Thunderstorm
             case 96:
-            case 99: return "Badai petir disertai hujan es";
-            default: return "Cuaca";
+            case 99: return 16;                        // Thunderstorm with hail
+            default: return 17;                        // Weather (unknown code)
         }
     }
 
@@ -164,49 +183,52 @@ final class Weather {
         }
     }
 
-    /** The Home line, e.g. "☀️ Cirebon · 31°C · Cerah". */
-    static String line(String city, double tempC, int code) {
-        return line(city, tempC, code, false, -1);
-    }
-
-    /** The Home line in the unit chosen on the TV: "☀️ Cirebon · 87°F · Cerah" when fahrenheit is true. */
-    static String line(String city, double tempC, int code, boolean fahrenheit) {
-        return line(city, tempC, code, fahrenheit, -1);
-    }
-
     /**
-     * US AQI category, the same wording as the Weather add-on: Good, Moderate, Unhealthy for sensitive groups,
-     * Unhealthy, Very unhealthy, Hazardous. Empty for aqi &lt; 0 (reading unavailable).
+     * The Home line, one piece per line: place, emoji + temperature + condition, and the air quality when known:
+     * "Cirebon\n☀️ 31°C · Clear\nAQI 42 · Good". Without a place name the first line is left out; aqi &lt; 0
+     * omits the last line. When the apparent ("feels like") temperature is known the second line also carries it:
+     * "☀️ 31°C · Feels like 33°C · Clear" (left out when feelsC is NaN). Units follow fahrenheit; aqi &lt; 0
+     * omits the air-quality line. All wording comes from labels, so it follows the system language.
      */
-    static String describeAqi(int aqi) {
-        if (aqi < 0) return "";
-        if (aqi <= 50) return "Good";
-        if (aqi <= 100) return "Moderate";
-        if (aqi <= 150) return "Unhealthy for sensitive groups";
-        if (aqi <= 200) return "Unhealthy";
-        if (aqi <= 300) return "Very unhealthy";
-        return "Hazardous";
-    }
-
-    /**
-     * The Home block, one piece per line: place, emoji + temperature + condition, and the air quality when known:
-     * "Cirebon\n☀️ 31°C · Cerah\nAQI 42 · Good". Without a place name the first line is left out; aqi &lt; 0 omits
-     * the last line.
-     */
-    static String line(String city, double tempC, int code, boolean fahrenheit, int aqi) {
+    static String line(String city, double tempC, int code, boolean fahrenheit, int aqi, double feelsC,
+                       Labels labels) {
         double value = fahrenheit ? tempC * 9 / 5 + 32 : tempC;
+        String unit = fahrenheit ? "°F" : "°C";
         String place = city == null ? "" : city.trim();
-        String reading = icon(code) + " " + Math.round(value) + (fahrenheit ? "°F" : "°C") + " · " + describe(code);
+        String reading = icon(code) + " " + Math.round(value) + unit;
+        if (!Double.isNaN(feelsC)) {
+            double feels = fahrenheit ? feelsC * 9 / 5 + 32 : feelsC;
+            reading = reading + " · " + labels.feelsLike(Math.round(feels), unit);
+        }
+        reading = reading + " · " + labels.sky(code);
         String out = place.isEmpty() ? reading : place + "\n" + reading;
-        if (aqi >= 0) out = out + "\nAQI " + aqi + " · " + describeAqi(aqi);
+        if (aqi >= 0) {
+            String category = labels.aqi(aqi);
+            out = out + "\nAQI " + aqi + (category == null || category.isEmpty() ? "" : " · " + category);
+        }
         return out;
     }
 
-    /** Open-Meteo forecast URL for the current temperature and weather code at a position. */
+    /**
+     * Index into the translated US AQI categories (R.array.weather_aqi, the same wording as the Weather add-on:
+     * Good, Moderate, Unhealthy for sensitive groups, Unhealthy, Very unhealthy, Hazardous), or -1 when no
+     * reading is available.
+     */
+    static int aqiGroup(int aqi) {
+        if (aqi < 0) return -1;
+        if (aqi <= 50) return 0;
+        if (aqi <= 100) return 1;
+        if (aqi <= 150) return 2;
+        if (aqi <= 200) return 3;
+        if (aqi <= 300) return 4;
+        return 5;
+    }
+
+    /** Open-Meteo forecast URL for the current temperature, apparent temperature and weather code at a position. */
     static String url(double latitude, double longitude) {
         return String.format(Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-                        + "&current=temperature_2m,weather_code&timezone=auto",
+                        + "&current=temperature_2m,apparent_temperature,weather_code&timezone=auto",
                 latitude, longitude);
     }
 

@@ -2524,8 +2524,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (weatherThread != null) return;
         SharedPreferences prefs = getSharedPreferences("weather", MODE_PRIVATE);
         final long refreshMs = WeatherPrefs.refreshMs(this);
+        // The stored line is already worded in one language; refetch when the system/launcher language changes.
+        final String lang = getResources().getConfiguration().getLocales().get(0).toLanguageTag();
+        boolean sameLang = lang.equals(prefs.getString("lang", null));
         String cached = prefs.getString("line", null);
-        if (weather != null && cached != null) {
+        if (weather != null && cached != null && sameLang) {
             weather.setText(cached);
             weather.setVisibility(View.VISIBLE);
         }
@@ -2538,10 +2541,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             public void run() {
                 if (weatherBg != bg) return;
                 long last = prefs.getLong("fetched_at", 0);
-                if (!Weather.isFresh(last, System.currentTimeMillis(), refreshMs)) {
+                if (!Weather.isFresh(last, System.currentTimeMillis(), refreshMs)
+                        || !lang.equals(prefs.getString("lang", null))) {
                     String line = fetchWeatherLine();
                     if (line != null) {
-                        prefs.edit().putString("line", line)
+                        prefs.edit().putString("line", line).putString("lang", lang)
                                 .putLong("fetched_at", System.currentTimeMillis()).apply();
                     }
                 }
@@ -2692,7 +2696,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         double[] reading = Weather.parse(json);
         if (reading == null) return null;
         int aqi = Weather.parseAqi(httpGet(Weather.aqiUrl(latitude, longitude)));
-        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this), aqi);
+        return Weather.line(label, reading[0], (int) reading[1], WeatherPrefs.fahrenheit(this), aqi,
+                reading.length > 2 ? reading[2] : Double.NaN, new WeatherLabels(this));
     }
 
     /** One quiet line, e.g. "CPU 8%  ·  Memory 430 MB free  ·  Storage 3.1 GB free". Runs off the main thread. */

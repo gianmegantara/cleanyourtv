@@ -180,4 +180,35 @@
     <string name="settings_write_denied">Cannot change the TV timer (missing permission)</string>
     <string name="minutes_short">%1$d min</string>
     <string name="never">Never</string>
+    <!-- Fork: weather block wording (Home and screensaver) follows the TV/launcher language, like the Weather add-on.
+         weather_sky is indexed by Weather.skyGroup(), weather_aqi by Weather.aqiGroup(). -->
+    <string name="weather_feels_like">Feels like %1$d%2$s</string>
+    <string-array name="weather_sky">
+        <item>Clear</item>
+        <item>Mostly clear</item>
+        <item>Partly cloudy</item>
+        <item>Cloudy</item>
+        <item>Fog</item>
+        <item>Drizzle</item>
+        <item>Freezing drizzle</item>
+        <item>Light rain</item>
+        <item>Rain</item>
+        <item>Heavy rain</item>
+        <item>Freezing rain</item>
+        <item>Snow</item>
+        <item>Snow grains</item>
+        <item>Rain showers</item>
+        <item>Snow showers</item>
+        <item>Thunderstorm</item>
+        <item>Thunderstorm with hail</item>
+        <item>Weather</item>
+    </string-array>
+    <string-array name="weather_aqi">
+        <item>Good</item>
+        <item>Moderate</item>
+        <item>Unhealthy for sensitive groups</item>
+        <item>Unhealthy</item>
+        <item>Very unhealthy</item>
+        <item>Hazardous</item>
+    </string-array>
 </resources>

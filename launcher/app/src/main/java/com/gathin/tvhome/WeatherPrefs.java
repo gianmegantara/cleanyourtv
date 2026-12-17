@@ -53,6 +53,6 @@ final class WeatherPrefs {
     /** Drops the cached reading so the next Home resume fetches again with the new city/unit/settings. */
     static void clearCache(Context c) {
         c.getSharedPreferences("weather", Context.MODE_PRIVATE).edit()
-                .remove("line").remove("fetched_at").apply();
+                .remove("line").remove("lang").remove("fetched_at").apply();
     }
 }

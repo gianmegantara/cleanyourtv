@@ -113,4 +113,53 @@
     <string name="clock_format_system">Sistem</string>
     <string name="clock_format_12">12 jam</string>
     <string name="clock_format_24">24 jam</string>
+    <!-- Fork: weather block wording, indexed by Weather.skyGroup() / Weather.aqiGroup(). -->
+    <string name="weather_feels_like">Terasa seperti %1$d%2$s</string>
+    <string-array name="weather_sky">
+        <item>Cerah</item>
+        <item>Sebagian cerah</item>
+        <item>Berawan</item>
+        <item>Mendung</item>
+        <item>Berkabut</item>
+        <item>Gerimis</item>
+        <item>Gerimis beku</item>
+        <item>Hujan ringan</item>
+        <item>Hujan</item>
+        <item>Hujan lebat</item>
+        <item>Hujan beku</item>
+        <item>Salju</item>
+        <item>Butiran salju</item>
+        <item>Hujan lokal</item>
+        <item>Hujan salju</item>
+        <item>Badai petir</item>
+        <item>Badai petir disertai hujan es</item>
+        <item>Cuaca</item>
+    </string-array>
+    <string-array name="weather_aqi">
+        <item>Baik</item>
+        <item>Sedang</item>
+        <item>Tidak sehat bagi kelompok sensitif</item>
+        <item>Tidak sehat</item>
+        <item>Sangat tidak sehat</item>
+        <item>Berbahaya</item>
+    </string-array>
+    <!-- Fork: weather settings on the TV and the launcher's own Recent apps list -->
+    <string name="weather_state">Cuaca · %1$s</string>
+    <string name="weather_city_label">Kota cadangan (tanpa lokasi)</string>
+    <string name="weather_city_state">Kota cadangan · %1$s</string>
+    <string name="weather_city_hint">Nama kota</string>
+    <string name="weather_unit_state">Suhu · %1$s</string>
+    <string name="weather_refresh_state">Segarkan · tiap %1$d menit</string>
+    <string name="recent_apps">Aplikasi terbaru</string>
+    <string name="no_recent_apps">Belum ada aplikasi terbaru</string>
+    <string name="save">Simpan</string>
+    <string name="stats_state">Statistik sistem · %1$s</string>
+    <string name="close_all">Tutup semua</string>
+    <string name="app_closed">%1$s ditutup</string>
+    <string name="recent_apps_closed">Semua aplikasi terbaru ditutup</string>
+    <string name="screensaver_after_state">Screensaver setelah diam · %1$s</string>
+    <string name="screensaver_sleep_state">Layar mati saat screensaver · %1$s</string>
+    <string name="settings_write_denied">Tidak dapat mengubah timer TV (izin belum diberikan)</string>
+    <string name="minutes_short">%1$d menit</string>
+    <string name="never">Tidak pernah</string>
 </resources>
